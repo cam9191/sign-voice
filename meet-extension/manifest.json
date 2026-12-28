@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "Sign Voice for Google Meet",
+  "version": "1.2",
+  "description": "Gives Google Meet a microphone called Sign Voice, and tells the Sign Voice app when you mute. Talks only to the Sign Voice app on this Mac.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwzsVvDCq5IDCmPonTWs2DAp5WARmD7KjxAaYjzdo88ansgnjs1NTAFZxKTC1OD30jCds0l2hLQJFtOVY1C8vr++YdnnjELwp5c5PXxn57w4Urdy4ahSltyW2F0Zu9DUnrRVy3UTriMrS0De5o7jTqy8wQ0eutpx8Ut/Rvxp7GbbywQlE2sZGy7TPZahmzLGa+GVDnmn+I2LFDtsSJaXtMovnIrMhwOFBwE19AG3Z2eWzmrY36m0ely5V+M+B22kaSv9BCHiLB+MuDbMsF9/52RZ/G9GlNi4XpAVxqrbGru0zwFCLqv65ErAA9tqhKdyORoM5oaPfwnXZF0/S2jovxQIDAQAB",
+  "minimum_chrome_version": "111",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "mic.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "host_permissions": [
+    "http://127.0.0.1:8766/*"
+  ]
+}

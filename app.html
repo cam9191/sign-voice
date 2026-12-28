@@ -1,0 +1,1549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign Voice</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#F6F5F2">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -3 30 30'%3E%3Crect x='-4' y='-3' width='30' height='30' rx='8' fill='%23FFD400'/%3E%3Cg fill='%23111'%3E%3Crect x='3' y='10.2' width='10' height='11.3' rx='3.6'/%3E%3Crect x='3.1' y='5.4' width='2.3' height='9' rx='1.15'/%3E%3Crect x='5.7' y='3.3' width='2.3' height='10' rx='1.15'/%3E%3Crect x='8.3' y='4.1' width='2.3' height='10' rx='1.15'/%3E%3Crect x='10.8' y='6.4' width='2.2' height='8' rx='1.1'/%3E%3Crect x='3.3' y='10' width='2.4' height='8' rx='1.2' transform='rotate(-32 4.5 17.6)'/%3E%3C/g%3E%3Cg fill='none' stroke='%23111' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M16.4 9.8a3.2 3.2 0 0 1 0 4.4'/%3E%3Cpath d='M19.2 7.4a6.6 6.6 0 0 1 0 9.2'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+  /* Sign Voice: a quiet Mac utility. One rule for color: yellow means "you're signing". */
+  :root {
+    --bg: #F6F5F2; --pane: #FFFFFF; --sunk: #EFEDE8; --line: #E3E0D9; --line-strong: #CFCBC2;
+    --text: #1C1B19; --text-2: #5E5A52; --text-3: #9A958B;
+    --ink: #1C1B19; --ink-hover: #34322E;
+    --yellow: #FFD400; --green: #1F9D55; --red: #D93A3A; --red-text: #A3241F; --red-bg: #FBEDEC;
+    --radius: 12px; --bar: 52px;
+  }
+  * { box-sizing: border-box; }
+  html { font-size: 17px; }
+  body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.45; height: 100vh; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; }
+  button, select, input { font: inherit; color: inherit; }
+  svg { display: block; }
+
+  /* Title bar. In the installed app it sits in the window's own title bar, next to the traffic lights. */
+  header { position: fixed; z-index: 5; display: flex; align-items: center; gap: 10px; padding: 0 14px;
+    left: env(titlebar-area-x, 0); top: env(titlebar-area-y, 0); width: env(titlebar-area-width, 100%); height: env(titlebar-area-height, var(--bar));
+    background: var(--bg); border-bottom: 1px solid var(--line); -webkit-app-region: drag; app-region: drag; }
+  header button { -webkit-app-region: no-drag; app-region: no-drag; }
+  .brand { display: flex; align-items: center; gap: 8px; font-size: .82rem; font-weight: 600; }
+  .mark { width: 20px; height: 20px; }
+  .pill { margin-left: auto; display: flex; align-items: center; gap: 7px; font-size: .78rem; color: var(--text-2); padding-right: 4px; }
+  .pill .d { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+  .pill.good { color: var(--text); } .pill.good .d { background: var(--green); }
+  .pill.warn .d { background: #E2A400; } .pill.bad { color: var(--red-text); } .pill.bad .d { background: var(--red); }
+  .tool { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 7px; border: 0;
+    background: transparent; color: var(--text-2); font-size: .78rem; font-weight: 500; cursor: pointer; }
+  .tool:hover { background: var(--sunk); color: var(--text); }
+  .tool.attention::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--red); margin-left: 2px; }
+
+  /* Two panes: camera on the left, conversation on the right */
+  main { position: absolute; inset: env(titlebar-area-height, var(--bar)) 0 0 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 34vw, 500px); }
+  /* Only very narrow browser windows stack the panes (the Mac app is never this narrow). The camera
+     keeps its size; the conversation gets its own scrolling area below it. */
+  @media (max-width: 760px) {
+    html:not(.compact):not(.videoonly) body { overflow: auto; }
+    html:not(.compact):not(.videoonly) main { position: static; display: block; margin-top: var(--bar); }
+    html:not(.compact):not(.videoonly) .left { overflow: visible; }
+    html:not(.compact):not(.videoonly) .right { height: 70vh; border-left: 0; border-top: 1px solid var(--line); }
+  }
+  .left { padding: 20px 22px; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+  .right { background: var(--pane); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+
+  /* Camera */
+  .stage { position: relative; flex: none; aspect-ratio: 16 / 9; width: 100%; border-radius: var(--radius); overflow: hidden; background: #161615; }
+  .stage video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  .stage .empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: #8C8A85; font-size: .95rem; }
+  .stage .empty b { display: block; color: #D8D6D1; font-weight: 600; font-size: 1.05rem; margin-bottom: 2px; }
+  .stage.live .empty { display: none; }
+  .stage::after { content: ""; position: absolute; inset: 0; border: 6px solid var(--yellow); border-radius: var(--radius); opacity: 0; transition: opacity .15s; pointer-events: none; }
+  .stage.on::after { opacity: 1; }
+  .badge { position: absolute; top: 14px; left: 14px; display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 10px; border-radius: 8px;
+    background: rgba(18, 18, 17, .72); color: #fff; backdrop-filter: blur(8px); font-size: .8rem; font-weight: 600; opacity: 0; transition: opacity .15s; }
+  .stage.on .badge { opacity: 1; }
+  .badge .sub { color: rgba(255, 255, 255, .55); font-weight: 500; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--yellow); animation: pulse 1.4s infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255, 212, 0, .55); } 70%, 100% { box-shadow: 0 0 0 7px rgba(255, 212, 0, 0); } }
+  .bars { display: none; gap: 2px; height: 12px; align-items: center; }
+  .bars i { width: 3px; height: 100%; border-radius: 2px; background: var(--yellow); animation: eq .9s ease-in-out infinite; }
+  .bars i:nth-child(2) { animation-delay: -.3s; } .bars i:nth-child(3) { animation-delay: -.6s; } .bars i:nth-child(4) { animation-delay: -.15s; }
+  @keyframes eq { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
+  .stage.speaking .dot { display: none; } .stage.speaking .bars { display: flex; }
+
+  /* Controls under the camera */
+  .controls { display: flex; align-items: center; gap: 10px; }
+  .btn { flex: none; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 9px;
+    border: 1px solid var(--line-strong); background: var(--pane); cursor: pointer; font-weight: 500; font-size: .92rem; }
+  .btn:hover { background: var(--sunk); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.primary { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .btn.primary:hover { background: var(--ink-hover); }
+  .btn.danger { background: var(--pane); border-color: #E7B4B1; color: var(--red-text); }
+  .btn.danger:hover { background: var(--red-bg); }
+  .btn.ghost.active { border-color: var(--yellow); box-shadow: inset 0 0 0 1px var(--yellow); }
+  .btn.big { height: 48px; padding: 0 26px; font-size: 1rem; font-weight: 600; min-width: 150px; }
+  #message { flex: 1; min-width: 0; margin: 0 0 0 4px; color: var(--text-2); font-size: .9rem; line-height: 1.35; }
+  #message.bad { color: var(--red-text); } #message.good { color: var(--green); }
+
+  /* Check before speaking */
+  #check { display: none; padding: 14px; border-radius: var(--radius); background: var(--pane); border: 1px solid var(--line); box-shadow: inset 3px 0 0 var(--ink); }
+  #check.show { display: block; }
+  #check h2 { margin: 0 0 8px; font-size: .82rem; font-weight: 600; color: var(--text-2); }
+  #check-text { width: 100%; padding: 10px 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font-size: 1.15rem; }
+  #check .row { display: flex; gap: 8px; margin-top: 10px; }
+  .sub { color: var(--text-3); font-weight: 400; }
+  .btn.primary .sub { color: rgba(255, 255, 255, .55); }
+
+  /* Conversation */
+  .pane-title { padding: 16px 20px 6px; font-size: .82rem; font-weight: 600; color: var(--text-2); }
+  #history { list-style: none; margin: 0; padding: 0 20px; flex: 1; overflow: auto; }
+  #history li { padding: 12px 0; border-top: 1px solid var(--line); font-size: 1.12rem; line-height: 1.4; color: var(--text-2); }
+  #history li:first-child { border-top: 0; color: var(--text); font-size: 1.5rem; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; }
+  #history time { display: block; color: var(--text-3); font-size: .75rem; font-weight: 500; letter-spacing: 0; margin-bottom: 3px; font-variant-numeric: tabular-nums; }
+  #history li.now time::after { content: "  Speaking"; color: var(--text); font-weight: 600; }
+  #history:empty { display: grid; place-items: center; }
+  #history:empty::before { content: "What you sign or type appears here."; color: var(--text-3); font-size: .95rem; }
+  .composer { display: flex; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--line); }
+  .composer input { flex: 1; min-width: 0; height: 42px; padding: 0 12px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line); font-size: 1rem; }
+  .composer input::placeholder { color: var(--text-3); }
+  input:focus, select:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(28, 27, 25, .1); }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  h2:focus { outline: none; }
+  /* Compact: the small window that sits beside a call (camera, conversation, controls in one column) */
+  .tool.icon { width: 30px; padding: 0; justify-content: center; }
+  .to-full, .compact .to-compact { display: none; }
+  .compact .to-full { display: block; }
+  .compact { --bar: 44px; }
+  .compact .brand, .compact .pill #pill-text { display: none; }
+  .compact .pill { margin-left: auto; }
+  .compact body { overflow: hidden; }
+  .compact main { position: absolute; margin-top: 0; display: flex; flex-direction: column; }
+  .compact .left, .compact .right { display: contents; }
+  .compact .stage { order: 1; margin: 0 12px; width: auto; border-radius: 10px; }
+  .compact .stage::after { border-width: 4px; border-radius: 10px; }
+  .compact .badge { top: 8px; left: 8px; padding: 3px 9px 3px 8px; font-size: .72rem; }
+  .compact #check { order: 2; margin: 10px 12px 0; }
+  .compact .pane-title { display: none; }
+  .compact #history { order: 3; padding: 4px 16px 0; min-height: 0; display: flex; flex-direction: column-reverse; justify-content: flex-start; }
+  .compact #history li { font-size: .95rem; padding: 8px 0; border-top: 0; }
+  .compact #history li:first-child { font-size: 1.35rem; }
+  .compact #history:empty { display: grid; }
+  .compact .composer { order: 4; padding: 10px 12px 0; border-top: 1px solid var(--line); margin-top: 6px; }
+  .compact .controls { order: 5; padding: 8px 12px 12px; flex-wrap: wrap; gap: 8px; }
+  .compact .controls .btn { flex: 1; height: 42px; min-width: 0; font-size: .92rem; padding: 0 10px; }
+  .compact #message { order: -1; flex-basis: 100%; margin: 0; font-size: .82rem; }
+  .compact #message:empty { display: none; }
+
+  /* Compact: Settings and Setup fill the small window, and each setting puts its choices on a full-width line */
+  .compact dialog { width: calc(100vw - 16px); max-height: calc(100vh - 16px); border-radius: 12px; }
+  .compact .sheet-head { padding: 14px calc(14px + var(--sbw, 0px)) 2px; }   /* lines up with the body's scrollbar space */
+  .compact .sheet-body { padding: 8px 14px 16px; max-height: calc(100vh - 90px); scrollbar-gutter: stable both-edges; }
+  .compact .row-item:has(.seg), .compact .row-item:has(select), .compact .row-item:has(.btn) { display: block; }
+  .compact .row-item:has(.seg) > span, .compact .row-item:has(select) > span, .compact .row-item:has(.btn) > span { display: block; margin-bottom: 8px; }
+  .compact .row-item .seg { display: flex; }
+  .compact .row-item .seg label { flex: 1; }
+  .compact .row-item .seg span { text-align: center; padding: 6px 4px; }
+  .compact .row-item select, .compact .row-item .btn { width: 100%; }
+  .compact #steps li { padding: 12px; gap: 10px; }
+  .compact .step-actions .btn { flex: 1; }
+
+  /* Video only: just the camera and the yellow frame. Hover for Start/Stop and the way back. */
+  .vo-bar { display: none; }
+  .videoonly body { overflow: hidden; }
+  .videoonly header, .videoonly .controls, .videoonly .right { display: none; }
+  .videoonly main { inset: 0; display: block; }
+  .videoonly .left { position: relative; padding: 0; height: 100%; overflow: hidden; }
+  .videoonly .stage { aspect-ratio: auto; width: 100%; height: 100%; border-radius: 0; margin: 0; }
+  .videoonly .stage::after { border-radius: 0; border-width: 5px; }
+  .videoonly .stage .empty { font-size: .8rem; }
+  .videoonly .badge { top: 10px; left: 10px; padding: 3px 9px 3px 8px; font-size: .72rem; }
+  .videoonly .vo-bar { display: flex; position: absolute; right: 10px; bottom: 10px; gap: 6px; z-index: 2; opacity: 0; transition: opacity .15s; }
+  .videoonly .stage:hover .vo-bar, .videoonly .vo-bar:focus-within, .videoonly .stage:not(.live) .vo-bar { opacity: 1; }
+  .vo { display: inline-flex; align-items: center; justify-content: center; height: 30px; min-width: 30px; padding: 0 12px; border: 0; border-radius: 8px;
+    background: rgba(18, 18, 17, .78); color: #fff; font-size: .8rem; font-weight: 600; cursor: pointer; backdrop-filter: blur(8px); }
+  #vo-exit { padding: 0; }
+  /* Small status label in the bottom-left corner of the video, in every window size */
+  .vo-status { display: flex; align-items: center; gap: 6px; position: absolute; left: 12px; bottom: 12px; z-index: 2;
+    max-width: calc(100% - 24px); padding: 5px 10px; border-radius: 8px; background: rgba(18, 18, 17, .72); color: #fff;
+    font-size: .75rem; font-weight: 500; line-height: 1.3; backdrop-filter: blur(8px); pointer-events: none; }
+  .vo-status[hidden] { display: none; }
+  .vo-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #9A958B; }
+  .vo-status.good::before { background: #3DD68C; } .vo-status.warn::before { background: #E2A400; } .vo-status.bad::before { background: var(--red); }
+  .compact .vo-status, .videoonly .vo-status { left: 8px; bottom: 8px; font-size: .7rem; padding: 4px 9px; }
+  /* Video only: room for the Start and back buttons; a message that's too long loses its end, not its beginning */
+  .videoonly .vo-status { max-width: calc(100% - 120px); max-height: calc(100% - 16px); overflow: hidden; align-items: flex-start; }
+  .videoonly .vo-status::before { margin-top: .35em; }
+  .videoonly #check.show { position: absolute; left: 8px; right: 8px; bottom: 48px; z-index: 3; }
+
+  /* In the Mac app the window's title bar already says Sign Voice */
+  .native { --bar: 44px; }
+  .native .brand { display: none; }
+
+  /* Sheets (Settings, Setup): like a Mac sheet */
+  dialog { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 80px); padding: 0; border: 0; border-radius: 14px; background: var(--bg);
+    color: var(--text); box-shadow: 0 24px 60px rgba(0, 0, 0, .25), 0 0 0 1px rgba(0, 0, 0, .06); }
+  dialog::backdrop { background: rgba(28, 27, 25, .28); }
+  .sheet-head { display: flex; align-items: center; padding: 16px 20px 4px; }
+  .sheet-head h2 { margin: 0; font-size: 1.05rem; font-weight: 600; }
+  .sheet-head form { margin-left: auto; }
+  .sheet-body { padding: 10px 20px 20px; overflow: auto; max-height: calc(100vh - 150px); }
+  .group { background: var(--pane); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 14px; }
+  .group-title { margin: 14px 4px 6px; font-size: .78rem; font-weight: 600; color: var(--text-2); }
+  .row-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 14px; border-top: 1px solid var(--line); }
+  .row-item:first-child { border-top: 0; }
+  .row-item > span { font-size: .92rem; }
+  .row-item.stack { display: block; }
+  .row-item.stack > span { display: block; margin-bottom: 8px; }
+  .seg { display: inline-flex; padding: 2px; gap: 2px; background: var(--sunk); border-radius: 8px; }
+  .seg label { position: relative; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg span { display: block; padding: 5px 14px; border-radius: 6px; font-size: .85rem; font-weight: 500; color: var(--text-2); cursor: pointer; }
+  .seg input:checked + span { background: var(--pane); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .12), 0 0 0 .5px rgba(0, 0, 0, .06); }
+  .seg input:focus-visible + span { outline: 2px solid var(--ink); }
+  select { min-width: 220px; height: 32px; padding: 0 10px; border-radius: 7px; background: var(--pane); border: 1px solid var(--line-strong); font-size: .9rem; }
+  .switch { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; cursor: pointer; font-size: .92rem; }
+  .switch input { position: absolute; opacity: 0; }
+  .switch .track { flex: none; width: 38px; height: 22px; border-radius: 99px; background: var(--line-strong); position: relative; transition: background .15s; }
+  .switch .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: transform .15s; }
+  .switch input:checked + .track { background: var(--green); }
+  .switch input:checked + .track::after { transform: translateX(16px); }
+  .switch input:focus-visible + .track { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .hint { font-size: .8rem; color: var(--text-3); margin-top: 6px; }
+  .hint.bad { color: var(--red-text); }
+  .sheet-actions { display: flex; gap: 8px; }
+  .sheet-actions .btn { height: 34px; font-size: .88rem; }
+  #debug { font-size: .75rem; color: var(--text-3); margin: 4px 4px 0; font-variant-numeric: tabular-nums; }
+
+  /* Setup checklist */
+  #steps ul { list-style: none; margin: 0; padding: 0; }
+  #steps li { display: grid; grid-template-columns: 26px 1fr; gap: 12px; padding: 13px 14px; border-top: 1px solid var(--line); }
+  #steps li:first-child { border-top: 0; }
+  .tick { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--line-strong); display: grid; place-items: center; color: transparent; margin-top: 1px; }
+  .tick svg { width: 13px; height: 13px; }
+  .done .tick { background: var(--green); border-color: var(--green); color: #fff; }
+  .step-title { font-weight: 600; font-size: .95rem; }
+  .done .step-title { font-weight: 500; color: var(--text-2); }
+  .step-text { font-size: .85rem; color: var(--text-2); margin: 3px 0 10px; white-space: pre-line; }
+  .step-text.bad { color: var(--red-text); }
+  .done .step-text, .done .step-actions { display: none; }
+  .step-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .step-actions .btn { height: 34px; font-size: .88rem; }
+  .step-actions input { flex: 1; min-width: 200px; height: 34px; padding: 0 10px; border-radius: 7px; background: var(--bg); border: 1px solid var(--line-strong); }
+  #setup-done { margin: 0 4px 12px; color: var(--green); font-size: .9rem; font-weight: 500; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 100 100"><rect width="100" height="100" rx="22.5" fill="#1C1B19"/><path d="M22 20h56a10 10 0 0 1 10 10v34a10 10 0 0 1-10 10H42l-14 11v-11h-6a10 10 0 0 1-10-10V30a10 10 0 0 1 10-10z" fill="#FFD400"/><g transform="translate(32 18) scale(2.3)"><g fill="#111"><rect x="3" y="10.2" width="10" height="11.3" rx="3.6"/><rect x="3.1" y="5.4" width="2.3" height="9" rx="1.15"/><rect x="5.7" y="3.3" width="2.3" height="10" rx="1.15"/><rect x="8.3" y="4.1" width="2.3" height="10" rx="1.15"/><rect x="10.8" y="6.4" width="2.2" height="8" rx="1.1"/><rect x="3.3" y="10" width="2.4" height="8" rx="1.2" transform="rotate(-32 4.5 17.6)"/></g></g></svg></div>
+    Sign Voice
+  </div>
+  <div class="pill" id="pill"><span class="d"></span><span id="pill-text">Loading</span></div>
+  <button class="tool" id="setup-btn">Setup</button>
+  <button class="tool" id="settings-btn">Settings</button>
+  <button class="tool icon" id="video-btn" aria-label="Video only" title="Video only: just your camera, in a tiny window">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="3.5" width="13" height="9" rx="2"/><rect x="8" y="7.5" width="4.5" height="3.2" rx=".8" fill="currentColor" stroke="none"/></svg>
+  </button>
+  <button class="tool icon" id="compact-btn" aria-label="Compact window" title="Compact window: a small window that stays beside your call">
+    <svg class="to-compact" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 6.5h-4v-4M9.5 6.5L14 2M2.5 9.5h4v4M6.5 9.5L2 14"/></svg>
+    <svg class="to-full" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9"/></svg>
+  </button>
+</header>
+
+<main>
+  <div class="left">
+    <div class="stage" id="stage">
+      <video id="preview" autoplay muted playsinline></video>
+      <div class="empty"><div><b>Camera is off</b>Press Start to begin.</div></div>
+      <div class="vo-status" id="vo-status" role="status" hidden></div>
+      <div class="vo-bar">
+        <button class="vo" id="vo-start">Start</button>
+        <button class="vo" id="vo-exit" aria-label="Show the controls again" title="Show the controls again">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9"/></svg>
+        </button>
+      </div>
+      <div class="badge"><span class="dot"></span><span class="bars"><i></i><i></i><i></i><i></i></span><span id="badge-label">Signing</span></div>
+    </div>
+    <div class="controls">
+      <button class="btn primary big" id="start">
+        <svg width="18" height="18" viewBox="0 0 18 18"><path d="M4 2.5v13l11-6.5z" fill="currentColor"/></svg><span>Start</span>
+      </button>
+      <button class="btn" id="test-voice">Test voice</button>
+      <p id="message" role="status"></p>
+    </div>
+
+    <section id="check">
+      <h2>Check before speaking</h2>
+      <input type="text" id="check-text" aria-label="Text to speak">
+      <div class="row">
+        <button class="btn primary" id="check-speak">Speak <span class="sub">Enter</span></button>
+        <button class="btn" id="check-skip">Skip <span class="sub">Esc</span></button>
+      </div>
+    </section>
+  </div>
+
+  <section class="right" id="conversation">
+    <div class="pane-title">Conversation</div>
+    <ul id="history"></ul>
+    <form class="composer" id="type-form">
+      <input type="text" id="type-text" placeholder="Type something to say" aria-label="Type to speak">
+      <button class="btn primary">Say it</button>
+    </form>
+  </section>
+</main>
+
+<dialog id="settings" aria-label="Settings">
+  <div class="sheet-head"><h2 tabindex="-1" autofocus>Settings</h2><form method="dialog"><button class="btn">Done</button></form></div>
+  <div class="sheet-body">
+    <div class="group-title">Camera and translation</div>
+    <div class="group">
+      <div class="row-item"><span>Camera</span>
+        <select id="camera" aria-label="Camera"><option value="">Automatic (built-in camera first)</option></select>
+      </div>
+      <div class="row-item"><span>Translation</span>
+        <div class="seg" role="radiogroup" aria-label="Translation">
+          <label><input type="radio" name="model" value="iris.5.glance" checked><span>Fast</span></label>
+          <label><input type="radio" name="model" value="iris.5.view"><span>Balanced</span></label>
+          <label><input type="radio" name="model" value="iris.5.gaze"><span>Accurate</span></label>
+        </div>
+      </div>
+      <!-- Sign-Speak's FAQ: a ~640×480 picture is faster with little accuracy loss. Measured Dec 18: 1.3 s vs 1.8 s, so Small is the default. -->
+      <div class="row-item"><span>Frames read</span>
+        <div class="seg" role="radiogroup" aria-label="Frames Sign-Speak reads each second">
+          <label><input type="radio" name="fps" value="15" checked><span>15 a second</span></label>
+          <label><input type="radio" name="fps" value="30"><span>30 a second</span></label>
+        </div>
+      </div>
+      <div class="row-item"><span>Picture</span>
+        <div class="seg" role="radiogroup" aria-label="Picture size sent">
+          <label><input type="radio" name="picture" value="1280x720"><span>Large</span></label>
+          <label><input type="radio" name="picture" value="640x480" checked><span>Small</span></label>
+        </div>
+      </div>
+      <div class="row-item"><span>Speak</span>
+        <div class="seg" role="radiogroup" aria-label="When to speak">
+          <label><input type="radio" name="speak" value="pause"><span>When I pause</span></label>
+          <label><input type="radio" name="speak" value="sentence" checked><span>Each sentence</span></label>
+        </div>
+      </div>
+      <!-- Only for "Each sentence": Sign-Speak's slr.eagerness. Sooner = words are final earlier, but corrected less. -->
+      <div class="row-item"><span>Lock words in</span>
+        <div class="seg" role="radiogroup" aria-label="How soon words are final, for Each sentence">
+          <label><input type="radio" name="lock" value="balanced" checked><span>Normal</span></label>
+          <label><input type="radio" name="lock" value="eager"><span>Sooner</span></label>
+        </div>
+      </div>
+    </div>
+    <div class="hint">Frames, picture and speak take effect the next time you press Start. "Each sentence" speaks every finished sentence while you keep signing (a Sign-Speak preview feature).</div>
+    <div class="hint" id="camera-list-note" hidden>The list shows every camera once the camera has been on (press Start once).</div>
+    <div class="hint" id="camera-note" hidden></div>
+
+    <div class="group-title">Voice</div>
+    <div class="group">
+      <div class="row-item"><span>Voice</span>
+        <div class="seg" role="radiogroup" aria-label="Voice">
+          <label><input type="radio" name="voice" value="default-female" checked><span>Female</span></label>
+          <label><input type="radio" name="voice" value="default-male"><span>Male</span></label>
+        </div>
+      </div>
+      <div class="row-item"><span>Send voice to</span><select id="sink"><option value="">Mac default</option></select></div>
+      <div class="row-item"><label class="switch"><span>Check each sentence before it's spoken</span><input type="checkbox" id="check-first"><span class="track"></span></label></div>
+    </div>
+    <div class="hint">Choose Sign Voice under "Send voice to", and the same microphone in your call app.</div>
+    <div class="hint bad" id="sink-note" hidden>The Sign Voice microphone isn't set up on this Mac yet. Open Setup to add it.</div>
+    <div class="hint bad" id="perm-note" hidden>To pause when you mute in Zoom, open Setup and finish the step "Let Sign Voice see when you mute".</div>
+
+    <div class="group-title">Testing</div>
+    <div class="group">
+      <div class="row-item"><span>Show the yellow frame without signing</span>
+        <button class="btn ghost" id="pretend" style="height:32px">Practice frame</button></div>
+    </div>
+    <p id="debug"></p>
+  </div>
+</dialog>
+
+<dialog id="setup" aria-label="Set up Sign Voice">
+  <div class="sheet-head"><h2 tabindex="-1" autofocus>Set up Sign Voice</h2><form method="dialog"><button class="btn">Done</button></form></div>
+  <div class="sheet-body">
+    <p id="setup-done" hidden></p>
+    <div id="steps"></div>
+  </div>
+</dialog>
+
+<script>
+'use strict';
+// Sign Voice page. Sections: state + render, settings, voice output, speaking, Sign-Speak
+// connection, camera, following the call app's mute button, start-up.
+const API = 'https://api.sign-speak.com/v1';
+// Inside the Sign Voice Mac app (it adds ?native=1): the window has its own title bar.
+const NATIVE = new URLSearchParams(location.search).has('native');
+if (NATIVE) document.documentElement.classList.add('native');
+const $ = (id) => document.getElementById(id);
+const choice = (name) => document.querySelector(`input[name=${name}]:checked`).value;
+
+// ---------- state: everything the pill, frame and Start button show is drawn from this ----------
+const S = {
+  hasKey: null,          // null = still loading; false = practice mode (no Sign-Speak key)
+  helperDown: false,
+  running: false,
+  conn: 'idle',          // idle | connecting | waiting | live | reconnecting | resting (muted for long) | lost | ended
+  callMuted: false, callApp: '',
+  noCamera: false,       // the camera went away while running
+  macMic: null,          // the Mac has the Sign Voice microphone (BlackHole); null = not known yet
+  heard: false,          // a Google Meet tab hears Sign Voice through the extension
+  wrongMic: false,       // Meet is unmuted, but doesn't hear Sign Voice (see checkMic)
+  signing: false, pretend: false, speaking: false,
+};
+function set(patch) { Object.assign(S, patch); render(); }
+
+const PLAY_ICON = '<svg width="18" height="18" viewBox="0 0 18 18"><path d="M4 2.5v13l11-6.5z" fill="currentColor"/></svg><span>Start</span>';
+const STOP_ICON = '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="2" fill="currentColor"/></svg><span>Stop</span>';
+let shownButton = '';
+
+function render() {
+  let pill = ['Loading', ''];
+  if (S.helperDown) pill = ['Helper not running', 'bad'];
+  else if (S.running && S.noCamera) pill = ['No camera', 'bad'];
+  else if (S.running && S.callMuted) pill = [`Paused · muted in ${S.callApp}`, 'warn'];
+  else if (S.running && !S.hasKey) pill = ['Practice mode', 'warn'];
+  else if (S.running) pill = {live: S.wrongMic ? ['Live · Meet doesn\'t hear you', 'bad'] : meetOnly() && !S.heard ? ['Live · no call hears you yet', 'warn'] : ['Live', 'good'], waiting: ['Waiting', ''], reconnecting: ['Reconnecting', 'warn'], resting: ['Paused', 'warn']}[S.conn] || ['Connecting', ''];
+  else if (S.conn === 'lost') pill = ['Disconnected', 'bad'];
+  else if (S.conn === 'ended') pill = ['Stopped', ''];
+  else if (S.hasKey !== null) pill = S.hasKey ? ['Ready', ''] : ['Practice mode', 'warn'];
+  $('pill-text').textContent = pill[0];
+  $('pill').className = 'pill ' + pill[1];
+  showVoStatus();
+
+  const signingShown = (S.signing && !S.callMuted) || S.pretend;
+  const speaking = S.speaking && !signingShown;
+  $('stage').classList.toggle('on', signingShown || S.speaking);
+  $('stage').classList.toggle('speaking', speaking);
+  $('badge-label').innerHTML = speaking ? 'Speaking <span class="sub">· AI voice</span>' : 'Signing <span class="sub">· ASL</span>';
+  $('pretend').classList.toggle('active', S.pretend);
+
+  const b = $('start'), want = S.running ? 'stop' : 'start';
+  if (shownButton !== want) {
+    shownButton = want;
+    b.classList.toggle('primary', !S.running);
+    b.classList.toggle('danger', S.running);
+    b.innerHTML = S.running ? STOP_ICON : PLAY_ICON;
+    $('vo-start').textContent = S.running ? 'Stop' : 'Start';
+  }
+}
+
+// The longer explanation above the camera.
+let messageAt = 0;
+function status(text, kind = '') {
+  $('message').textContent = text; $('message').className = kind;
+  messageAt = performance.now();
+  showVoStatus();
+  if (kind === 'bad') setTimeout(showVoStatus, 8100);
+}
+
+// Small status label on the video (all window sizes): the same state as the title bar (Ready,
+// Live, Paused…). Video only hides the conversation and messages, so there it also shows errors,
+// "Signing…" while Sign-Speak sees signing, and each English sentence for a few seconds as it's spoken.
+let lastSaid = {text: '', until: 0};
+function showVoStatus() {
+  const el = $('vo-status');
+  const msg = $('message');
+  const pill = $('pill');
+  let text = $('pill-text').textContent;
+  let kind = ['good', 'warn', 'bad'].find((k) => pill.classList.contains(k)) || '';
+  if (viewMode === 'video') {
+    // A red message: always when stopped; while live only for 8 s (or the idle warning), so one old
+    // error can't hide "Signing…" and the sentences for the rest of the session.
+    const freshError = msg.classList.contains('bad') && msg.textContent
+      && (!S.running || warnedIdle || performance.now() - messageAt < 8000);
+    if (S.running && S.conn === 'live' && S.signing) { text = 'Signing…'; kind = 'good'; }
+    else if (freshError) { text = msg.textContent; kind = 'bad'; }
+    else if (S.running && performance.now() < lastSaid.until) { text = '“' + lastSaid.text + '”'; kind = 'good'; }
+  }
+  el.textContent = text;
+  el.className = 'vo-status ' + kind;
+  el.hidden = !text || text === 'Loading';
+}
+
+// Small grey line under the conversation: usage, video sent, voice timing.
+const info = {usage: '', video: '', voice: ''};
+function debug(key, text) {
+  info[key] = text;
+  $('debug').textContent = Object.values(info).filter(Boolean).join(' · ');
+}
+
+function errText(body, code) {
+  return (body && body.error && body.error.message) || (body && body.message) || (body && body.error) || `HTTP ${code}`;
+}
+function post(path, body, opts = {}) {
+  return fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body), ...opts});
+}
+// The same, for when the answer matters: gives the helper's reply, or fails with its explanation.
+async function ask(path, body) {
+  const r = await post(path, body);
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(errText(out, r.status));
+  return out;
+}
+
+// ---------- settings remembered between visits ----------
+for (const name of ['model', 'voice', 'fps', 'picture', 'speak', 'lock']) {
+  const saved = localStorage.getItem('sv-' + name);
+  const el = saved && document.querySelector(`input[name=${name}][value="${saved}"]`);
+  if (el) el.checked = true;
+  document.querySelectorAll(`input[name=${name}]`).forEach((r) => { r.onchange = () => localStorage.setItem('sv-' + name, r.value); });
+}
+$('check-first').checked = localStorage.getItem('sv-check') === '1';
+$('check-first').onchange = () => localStorage.setItem('sv-check', $('check-first').checked ? '1' : '0');
+
+// ---------- where the voice goes ----------
+// "Sign Voice" is a Mac audio device wrapping BlackHole 2ch: the voice played into it comes out
+// of the "Sign Voice" microphone in Zoom or Meet. Plain BlackHole 2ch works too.
+async function listOutputs() {
+  if (NATIVE) {
+    if ($('sink').options.length !== 2) {
+      $('sink').replaceChildren(new Option('Sign Voice microphone', 'sign-voice'), new Option('Mac speakers (to test)', 'speakers'));
+      $('sink').value = localStorage.getItem('sv-native-sink') || 'sign-voice';
+    }
+    return;
+  }
+  const outs = (await navigator.mediaDevices.enumerateDevices())
+    .filter((d) => d.kind === 'audiooutput' && d.deviceId !== 'default' && d.label);
+  const keep = localStorage.getItem('sv-sink-label');   // '' = "Mac default" chosen on purpose
+  $('sink').replaceChildren(new Option('Mac default', ''), ...outs.map((d) => new Option(d.label, d.deviceId)));
+  const virtualMic = outs.find((d) => /^sign voice/i.test(d.label)) || outs.find((d) => /blackhole/i.test(d.label));
+  const kept = keep && !/blackhole/i.test(keep) && outs.find((d) => d.label === keep);   // an old BlackHole choice moves to Sign Voice
+  const pick = keep === '' ? null : kept || virtualMic;
+  $('sink').value = pick ? pick.deviceId : '';
+  $('sink-note').hidden = !outs.length || !!virtualMic;   // only once the device names are known
+}
+$('sink').onchange = () => {
+  if (NATIVE) {
+    if (S.running) nativeMic($('sink').value !== 'speakers');
+    localStorage.setItem('sv-native-sink', $('sink').value);
+    return checkMic();
+  }
+  localStorage.setItem('sv-sink-label', $('sink').value ? $('sink').selectedOptions[0].textContent : '');
+};
+navigator.mediaDevices.addEventListener('devicechange', () => listOutputs().catch(() => {}));
+
+// Without BlackHole's microphone, only the Google Meet extension carries the voice. If Meet then listens to another
+// microphone, the call hears the room, which a Deaf signer can't notice. So the page says it, once it has
+// lasted 4 seconds (Meet needs a moment to open a microphone).
+const meetOnly = () => S.macMic === false && $('sink').value !== 'speakers';
+const WRONG_MIC = 'Google Meet doesn\'t hear Sign Voice, and may hear your room instead. Choose the microphone Sign Voice there. If it\'s already chosen, click once in the Meet page, or reload it.';
+let micTimer = 0, meetUnmuted = false;
+function checkMic(c) {
+  if (c) { meetUnmuted = c.state === 'unmuted' && c.app === 'Google Meet'; S.heard = !!c.heard; }
+  render();
+  if (meetOnly() && meetUnmuted && !S.heard) {
+    if (!micTimer) micTimer = setTimeout(() => { set({wrongMic: true}); if (S.running) status(WRONG_MIC, 'bad'); }, 4000);
+    return;
+  }
+  clearTimeout(micTimer);
+  micTimer = 0;
+  if (S.wrongMic) { set({wrongMic: false}); if (S.running && S.conn === 'live') showReady(); }
+}
+
+// ---------- speaking ----------
+// Each sentence's voice is fetched as soon as it's queued; playback stays one at a time.
+const speakQueue = [];
+let playing = null;   // {item, audio, done}
+// The Mac app speaks by itself with a voice it keeps loaded (fastest). Elsewhere: fetch audio and play it.
+const APP_VOICE = NATIVE && !!(window.webkit && webkit.messageHandlers && webkit.messageHandlers.voice);
+const appVoiceWaits = {};
+let appVoiceSeq = Date.now() % 1e9;   // never repeats after a reload
+window.svVoiceEvent = (id, outcome) => {
+  const wait = appVoiceWaits[id];
+  if (!wait) return;
+  if (outcome === 'started') return wait.started();
+  delete appVoiceWaits[id];
+  if (outcome.startsWith('failed')) wait.reject(new Error(outcome.replace(/^failed: /, '')));
+  else wait.resolve();
+};
+function speakInApp(item) {
+  const id = ++appVoiceSeq;
+  return new Promise((resolve, reject) => {
+    // Time limits, so one stuck sentence can't silently hold up all the others: it must start within
+    // 8 s, then finish within about twice its likely length. Measured Dec 21: ordinary letters take about
+    // 0.07 s each, but numbers, symbols and capitals are read out one by one, up to 0.6 s each.
+    const giveUp = (why) => {
+      if (!appVoiceWaits[id]) return;
+      delete appVoiceWaits[id];
+      webkit.messageHandlers.voice.postMessage({stop: true});
+      reject(new Error(why));
+    };
+    let timer = setTimeout(() => giveUp('it didn\'t start'), 8000);
+    const done = (fn) => (x) => { clearTimeout(timer); fn(x); };
+    appVoiceWaits[id] = {resolve: done(resolve), reject: done(reject), started: () => {
+      voiceStarted(item);
+      clearTimeout(timer);
+      const readOut = (item.text.match(/[^a-z\s]/g) || []).length;
+      timer = setTimeout(() => giveUp('it got stuck'), 8000 + item.text.length * 120 + readOut * 600);
+    }};
+    item.ctl.signal.addEventListener('abort', () => { clearTimeout(timer); delete appVoiceWaits[id]; resolve(); });
+    webkit.messageHandlers.voice.postMessage({id, text: item.text, voice: choice('voice'),
+      target: $('sink').value === 'speakers' ? 'speakers' : 'sign-voice'});
+  });
+}
+
+// ---------- timing: how long Sign-Speak and the voice take (Settings → Testing) ----------
+const timings = [];
+let signingEnded = 0;   // when the yellow frame last went off
+let sessionContinuous = false;   // "Each sentence": Sign-Speak's continuous mode (text while you sign)
+let sessionVideo = '';  // frames read and picture size of the live session, for the speed log
+let sessionModel = '';  // the translation model of the live session (it's picked when Start is pressed)
+function voiceStarted(item) {
+  const voiceMs = performance.now() - item.t0;
+  const t = {voice: voiceMs, translate: item.translateMs};
+  timings.push(t);
+  const avg = (key) => { const v = timings.map((x) => x[key]).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const sec = (ms) => (ms / 1000).toFixed(1) + ' s';
+  let text = `Last sentence: voice started ${sec(voiceMs)} after the text`;
+  if (t.translate != null) text = `Last sentence: Sign-Speak sent the text ${sec(t.translate)} after you stopped signing; voice started ${sec(voiceMs)} later`;
+  if (timings.length > 1) text += `. Average of ${timings.length}: ` + (avg('translate') != null ? `Sign-Speak ${sec(avg('translate'))}, ` : '') + `voice ${sec(avg('voice'))}`;
+  debug('voice', text);
+  post('/api/timing', {voice_ms: Math.round(voiceMs), translate_ms: t.translate == null ? null : Math.round(t.translate),
+    model: t.translate == null ? '' : sessionModel, video: sessionVideo, part: item.part}).catch(() => {});
+}
+
+function say(text, t0 = performance.now(), translateMs = null, part = '') {
+  text = (text || '').trim();
+  if (!text) return;
+  active();
+  // Show it on the video label (Video only) for about as long as it takes to say, at least 4 s.
+  const showMs = Math.max(4000, 1500 + text.length * 75);
+  lastSaid = {text, until: performance.now() + showMs};
+  showVoStatus();
+  setTimeout(showVoStatus, showMs + 50);
+  const ctl = new AbortController();
+  const item = {text, t0, ctl, translateMs, part, voice: APP_VOICE ? null : fetchVoice(text, ctl.signal)};
+  if (item.voice) item.voice.catch(() => {});   // errors are reported when its turn comes
+  speakQueue.push(item);
+  if (!S.speaking) speakNext();
+}
+
+async function fetchVoice(text, signal) {
+  const r = await post('/api/speak', {text, voice: choice('voice')}, {signal});
+  if (!r.ok) throw new Error(errText(await r.json().catch(() => ({})), r.status));
+  return {blob: await r.blob(), source: r.headers.get('X-Voice')};
+}
+
+async function speakNext() {
+  const item = speakQueue.shift();
+  if (!item) return set({speaking: false});
+  set({speaking: true});
+  playing = {item};
+  const line = addHistory(item.text);
+  line.classList.add('now');
+  try {
+    if (APP_VOICE) {
+      await speakInApp(item);
+      line.classList.remove('now');
+      playing = null;
+      return speakNext();
+    }
+    const {blob, source} = await item.voice;
+    if (NATIVE) {
+      // The Mac app plays the voice itself (Apple's web engine only lets a page pick an output right after a click).
+      debug('voice', `Voice (${source === 'mac' ? 'Mac' : 'Sign-Speak'}) started ${((performance.now() - item.t0) / 1000).toFixed(1)} s after the sentence`);
+      const r = await post('/api/play', {text: item.text, voice: choice('voice'), target: $('sink').value === 'speakers' ? 'speakers' : 'sign-voice'}, {signal: item.ctl.signal});
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(out.result === 'failed' ? 'The voice couldn\'t play. Check Setup: is the Sign Voice microphone there?' : errText(out, r.status));
+      line.classList.remove('now');
+      playing = null;
+      return speakNext();
+    }
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    if ($('sink').value && audio.setSinkId) await audio.setSinkId($('sink').value);
+    await new Promise((done) => {
+      Object.assign(playing, {audio, done});
+      audio.onplaying = () => voiceStarted(item);
+      audio.onended = audio.onerror = done;
+      audio.play().catch(done);
+    });
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    if (e.name !== 'AbortError') status('The voice didn\'t work: ' + e.message, 'bad');
+  }
+  line.classList.remove('now');
+  playing = null;
+  speakNext();
+}
+
+// Silence everything: what's playing now and everything waiting (on Stop, and when you mute).
+function hush() {
+  if (APP_VOICE) webkit.messageHandlers.voice.postMessage({stop: true});   // also when nothing's playing here: Google Meet is a moment behind
+  else if (NATIVE && (playing || speakQueue.length)) post('/api/hush', {}).catch(() => {});
+  for (const item of speakQueue.splice(0)) item.ctl.abort();
+  if (playing) {
+    playing.item.ctl.abort();
+    if (playing.audio) playing.audio.pause();
+    if (playing.done) playing.done();
+  }
+}
+
+function addHistory(text) {
+  const li = document.createElement('li');
+  const t = document.createElement('time');
+  t.textContent = new Date().toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+  const p = document.createElement('div');
+  p.textContent = text;
+  li.append(t, p);
+  $('history').prepend(li);
+  $('history').scrollTop = 0;
+  return li;
+}
+
+// A finished sentence from Sign-Speak.
+function finished(text, t0, translateMs = null, part = '') {
+  text = (text || '').trim();
+  if (!text) return;
+  if (!$('check-first').checked) return say(text, t0, translateMs, part);
+  const box = $('check-text');
+  if ($('check').classList.contains('show')) {
+    box.value = (box.value.trim() + ' ' + text).trim();   // keep what's already there (and any edits)
+  } else {
+    box.value = text;
+    $('check').classList.add('show');
+    box.focus();
+    box.select();
+  }
+}
+$('check-speak').onclick = () => { say($('check-text').value); $('check').classList.remove('show'); };
+$('check-skip').onclick = () => $('check').classList.remove('show');
+$('check-text').onkeydown = (e) => {
+  if (e.key === 'Enter') $('check-speak').click();
+  if (e.key === 'Escape') $('check-skip').click();
+};
+
+// ---------- Sign-Speak live connection ----------
+let stream = null, pc = null, sender = null, callId = null, retried = false, statsTimer = null, liveSince = 0;
+// Goes up on every Start, Stop and rest. Each start or reconnect remembers its number and quietly gives up
+// if it has changed by the time it resumes (e.g. Stop then Start while a reconnect was still waiting).
+let epoch = 0;
+
+// Stop by itself after 10 minutes with no signing and nothing spoken, so a forgotten session
+// doesn't keep using Sign-Speak minutes. A warning shows a minute before. While you're muted, only the
+// connection closes, and it opens again when you unmute.
+const IDLE_STOP_MIN = 10;
+var lastActivity = 0, warnedIdle = false;   // var: the status label reads warnedIdle before this line runs
+function active() {
+  lastActivity = performance.now();
+  if (warnedIdle && S.running && S.conn === 'live') showReady();   // clears the warning
+  warnedIdle = false;
+}
+function showReady() {
+  if (S.callMuted) status(`Paused while you're muted in ${S.callApp}. Unmute to sign.`);
+  else if (S.wrongMic) status(WRONG_MIC, 'bad');
+  else if (!S.noCamera) status('Ready. Start signing.', 'good');   // "No camera" has its own message
+}
+setInterval(() => {
+  if (!S.running || !pc || !lastActivity) return;
+  const idleMin = (performance.now() - lastActivity) / 60000;
+  if (S.callMuted) {
+    if (idleMin >= IDLE_STOP_MIN) rest();
+  } else if (idleMin >= IDLE_STOP_MIN) {
+    stop(true, 'ended');
+    status(`Stopped after ${IDLE_STOP_MIN} minutes without signing, to save your Sign-Speak minutes. Press Start to go on.` + micNote());
+  } else if (idleMin >= IDLE_STOP_MIN - 1 && !warnedIdle) {
+    warnedIdle = true;
+    status(`No signing for ${IDLE_STOP_MIN - 1} minutes. Sign Voice will stop in 1 minute to save your Sign-Speak minutes. Sign or type anything to keep it on.`, 'bad');
+  }
+}, 15000);
+
+const ENDED = {
+  worker_error: 'a problem on Sign-Speak\'s side', expired: 'the session expired',
+  quota_exceeded: 'your Sign-Speak credit or limit has run out',
+};
+
+// ---------- "Each sentence": speak sentences while you're still signing ----------
+// In continuous mode each update lists the phrases so far; "final" ones are locked and won't change.
+// As soon as the locked text completes a sentence (. ? !), that sentence is spoken. When the signing
+// ends, only the part not yet spoken is said.
+const early = {};          // item_id → {spoken: the locked text already spoken}
+let signingStarted = 0;
+function lockedText(segments) {
+  const out = [];
+  for (const s of segments || []) { if (s.status !== 'final') break; out.push((s.text || '').trim()); }
+  return out.filter(Boolean).join(' ');
+}
+function speakFinishedSentences(m) {
+  const segs = m.segments || [];
+  const locked = lockedText(segs);
+  const it = early[m.item_id] || (early[m.item_id] = {spoken: ''});
+  if (!locked.startsWith(it.spoken)) return;   // shouldn't happen (locked text never changes)
+  const rest = locked.slice(it.spoken.length);
+  let end = -1;
+  for (const mm of rest.matchAll(/[.!?…]+["'”’)]*(?=\s|$)/g)) {
+    if (mm[0] === '.' && /(?:^|[\s"'“‘(])(?:mr|mrs|ms|dr|prof|vs)$/i.test(rest.slice(0, mm.index))) continue;   // "Dr. Smith"
+    end = mm.index + mm[0].length;
+  }
+  if (end <= 0) return;
+  const sentence = rest.slice(0, end).trim();
+  it.spoken += rest.slice(0, end);
+  // How late it is: from when that part was signed (the last locked phrase's end) to now.
+  const lastLocked = segs.filter((s) => s.status === 'final').pop();
+  const now = performance.now();
+  const lag = signingStarted && lastLocked && typeof lastLocked.end === 'number' ? now - (signingStarted + lastLocked.end * 1000) : null;
+  if (!S.callMuted && sentence) finished(sentence, now, lag != null && lag >= 0 && lag < 30000 ? lag : null, 'early');
+}
+function remainderAfterEarly(itemId, text) {
+  const it = early[itemId];
+  delete early[itemId];
+  if (!it || !it.spoken.trim()) return text;
+  const norm = (x) => (x || '').replace(/\s+/g, ' ').trim();
+  const full = norm(text), said = norm(it.spoken);
+  if (full.startsWith(said)) return full.slice(said.length).trim();
+  return full.split(' ').slice(said.split(' ').length).join(' ');   // fall back to counting words
+}
+
+function onEvent(m) {
+  switch (m.type) {
+    case 'session.waiting':
+      set({conn: 'waiting'});
+      status(`Sign-Speak is busy. You're number ${m.queue_position ?? '…'} in line.`); break;
+    case 'session.admitted':
+      liveSince = performance.now();
+      set({conn: 'live'});
+      showReady();
+      break;
+    case 'sign_activity_detection.activity':
+    case 'hotsign.activity':   // older name for the same event
+      if (S.signing && m.state !== 'signing') signingEnded = performance.now();
+      if (!S.signing && m.state === 'signing') signingStarted = performance.now();
+      if (m.state === 'signing') active();
+      set({signing: m.state === 'signing'}); break;
+    case 'slr.transcript.done': {
+      const now = performance.now();
+      // Sign-Speak's time: from when you stopped signing (if that was in the last 30 s) to the text.
+      const translateMs = !S.signing && signingEnded && now - signingEnded < 30000 ? now - signingEnded : null;
+      const rest = remainderAfterEarly(m.item_id, m.text);   // "Each sentence": only what wasn't said yet
+      if (!S.callMuted) finished(rest, now, translateMs, sessionContinuous ? 'end' : '');
+      break;
+    }
+    case 'slr.transcript.delta':
+      if (sessionContinuous) speakFinishedSentences(m);
+      break;   // otherwise rough live guesses aren't used; only finished utterances
+    case 'usage.update': {
+      const secs = m.usage && m.usage.input_seconds;
+      if (secs) debug('usage', `Sign-Speak time this session: ${(secs / 60).toFixed(1)} min`);
+      break;
+    }
+    case 'session.ended': {
+      const reason = m.reason || '';
+      if (reason === 'hung_up') { stop(false, 'ended'); status('Sign-Speak ended the session. Press Start to go on.' + micNote()); }
+      else lost(`Sign-Speak ended the session (${ENDED[reason] || reason.replace(/_/g, ' ')}).`, reason !== 'quota_exceeded');
+      break;
+    }
+    case 'error':
+      if (m.fatal) {
+        const code = String((m.error && m.error.code) || m.code || '');
+        lost('Sign-Speak: ' + errText(m, 'error'), !/credit|quota|suspend|unauthori|forbidden|invalid_api_key|payment/i.test(code));
+      }
+      else status('Sign-Speak: ' + errText(m, 'error'), 'bad');
+      break;
+    default:
+      console.log('[sign-voice] event', m.type);
+  }
+}
+
+async function start() {
+  $('start').disabled = true;   // only briefly, so a double-click doesn't Start and then Stop; Stop works while connecting
+  setTimeout(() => { $('start').disabled = false; }, 600);
+  const gen = ++epoch;
+  active();
+  localStorage.setItem('sv-live', '');   // running; from connect() on, which session. Gone again after stop()
+  set({running: true, conn: 'connecting'});
+  nativeMic($('sink').value !== 'speakers');   // "Mac speakers (to test)" leaves the Mac's microphone alone
+  if (APP_VOICE) webkit.messageHandlers.voice.postMessage({warm: true, voice: choice('voice')});   // load the voice now, not at the first sentence
+  try {
+    status('Opening the camera…');
+    await askPermissionOnce();
+    post('/api/full-volume', {}).catch(() => {});   // so call apps hear the voice at full level
+    const cam = await openCamera(cameraNow);
+    if (gen !== epoch) { cam.getTracks().forEach((t) => t.stop()); return; }
+    stream = cam;
+    $('preview').srcObject = stream;
+    $('stage').classList.add('live');
+    checkCamera();   // in case a camera came, went or was chosen while this one was opening
+    await listOutputs();
+    if (gen !== epoch) return;   // stopped meanwhile
+    if (!S.hasKey) {
+      status('Camera on. Signing isn\'t translated yet because there\'s no Sign-Speak key. You can try Practice frame and Type to speak.', 'bad');
+      return render();
+    }
+    retried = false;
+    await connect(gen);
+  } catch (e) {
+    if (gen !== epoch) return;   // stopped or restarted meanwhile
+    stop(true, 'lost');
+    status('Couldn\'t start: ' + (cameraRefused(e) ? 'your Mac doesn\'t let Sign Voice use the camera. Open Setup to change that.' : e.message) + micNote(), 'bad');
+  }
+}
+
+// A failed connection says whether trying again may help: yes with no network or a busy Sign-Speak; no with
+// a refused key, no credit, or a setting it doesn't take. (Codes: docs.sign-speak.com/guides/errors)
+const MAY_PASS = /^(network|rate_limited|internal_error|overloaded)$/;
+const CANT_REACH = 'Sign-Speak can\'t be reached. Check your internet connection.';
+const failure = (text, mayPass) => Object.assign(new Error(text), {mayPass});
+function refusal(body, httpCode) {
+  const code = (body.error && body.error.code) || body.error;
+  return failure(errText(body, httpCode).replace(/^HTTP (\d+)$/, 'Sign-Speak answered with error $1.'), code ? MAY_PASS.test(code) : httpCode >= 500);
+}
+
+async function connect(gen) {
+  set({conn: S.conn === 'reconnecting' ? 'reconnecting' : 'connecting'});
+  if (S.conn === 'connecting') status('Connecting to Sign-Speak…');
+  sessionModel = choice('model');
+  const vt = stream && stream.getVideoTracks()[0] && stream.getVideoTracks()[0].getSettings();
+  sessionContinuous = choice('speak') === 'sentence';
+  sessionVideo = `fps=${choice('fps')} picture=${vt ? vt.width + 'x' + vt.height : '?'} speak=${choice('speak')}` + (sessionContinuous ? ` lock=${choice('lock')}` : '');
+  const r = await post('/api/session', {model: sessionModel, fps: Number(choice('fps')), continuous: sessionContinuous, eager: choice('lock') === 'eager'}, {signal: AbortSignal.timeout(20000)})
+    .catch((e) => { throw failure(e instanceof TypeError ? 'Sign Voice\'s helper isn\'t answering.' : CANT_REACH, true); });
+  const mint = await r.json().catch(() => ({}));
+  if (gen !== epoch || !stream) return;   // stopped meanwhile
+  if (!r.ok) throw refusal(mint, r.status);
+
+  if (pc) pc.close();   // never leave an older connection open
+  const myPc = pc = new RTCPeerConnection({iceServers: mint.ice_servers || []});
+  const events = myPc.createDataChannel('sign-speak-events');
+  events.onmessage = (e) => {
+    if (pc !== myPc) return;   // an old connection
+    try { onEvent(JSON.parse(e.data)); } catch (err) { console.error(err); }
+  };
+  myPc.onconnectionstatechange = () => {
+    if (pc === myPc && myPc.connectionState === 'failed') lost('Lost the connection to Sign-Speak.');
+  };
+  // Sign-Speak expects an audio section first, then video. We send no sound.
+  myPc.addTransceiver('audio', {direction: 'sendonly'});
+  // The full camera picture. (A smaller 640×360, 15 fps picture was tried on Dec 17: Sign-Speak
+  // stayed "Live" but stopped recognizing signing, so don't shrink it without testing real signing.)
+  // Keep the full picture size from the first second, even while the connection is still warming
+  // up or the network is busy: drop frames instead of shrinking. (Without this, Apple's web engine
+  // started at 640×360 and took ~35 s to reach full size, and signs in that time could be missed.)
+  sender = myPc.addTrack(stream.getVideoTracks()[0], stream);   // (openCamera also marks the picture "detail")
+  try {
+    const params = sender.getParameters();
+    params.degradationPreference = 'maintain-resolution';
+    await sender.setParameters(params);
+  } catch (e) { console.log('[sign-voice] keep-size setting not supported', e); }
+  // Send VP8 first, as Chrome does. Apple's web engine offers H.264 first, and on Dec 18 the user
+  // found Sign-Speak picked up signing better from Chrome (VP8) than from the app (H.264).
+  try {
+    const tr = myPc.getTransceivers().find((t) => t.sender === sender);
+    const codecs = RTCRtpSender.getCapabilities('video').codecs;
+    const vp8 = codecs.filter((c) => /vp8/i.test(c.mimeType));
+    if (tr && tr.setCodecPreferences && vp8.length) tr.setCodecPreferences([...vp8, ...codecs.filter((c) => !/vp8/i.test(c.mimeType))]);
+  } catch (e) { console.log('[sign-voice] could not prefer VP8', e); }
+  if (S.callMuted) await sender.replaceTrack(null);
+
+  await myPc.setLocalDescription(await myPc.createOffer());
+  await new Promise((done) => {   // wait briefly for network routes so the offer carries them
+    if (myPc.iceGatheringState === 'complete') return done();
+    myPc.onicegatheringstatechange = () => myPc.iceGatheringState === 'complete' && done();
+    setTimeout(done, 2000);
+  });
+  if (gen !== epoch || pc !== myPc) { myPc.close(); return; }   // stopped meanwhile: don't open a call
+  const res = await fetch(API + '/realtime/calls', {
+    method: 'POST', signal: AbortSignal.timeout(15000),
+    headers: {Authorization: `Bearer ${mint.client_secret.value}`, 'Content-Type': 'application/sdp'},
+    body: myPc.localDescription.sdp,
+  }).catch((e) => { throw failure(CANT_REACH, e instanceof TypeError); });   // no answer in time: a session may have opened, so don't repeat it
+  const answer = await res.text();
+  if (res.status !== 201) {
+    if (gen !== epoch || pc !== myPc) return;
+    let body = {};
+    try { body = JSON.parse(answer); } catch (e) { /* no explanation: the number is shown */ }
+    throw refusal(body, res.status);
+  }
+  const loc = res.headers.get('Location');
+  const newCall = loc ? loc.split('/').pop() : null;
+  if (gen !== epoch || pc !== myPc) {   // stopped meanwhile: hang up the call Sign-Speak just opened
+    if (newCall) post('/api/hangup', {call: newCall}, {keepalive: true}).catch(() => {});
+    myPc.close();
+    return;
+  }
+  callId = newCall;
+  localStorage.setItem('sv-live', callId || '');
+  await myPc.setRemoteDescription({type: 'answer', sdp: answer});
+  if (S.conn === 'connecting') status('Connected. Waiting for Sign-Speak…');
+  watchVideo();
+}
+
+// Every 5 s: what video Sign-Speak is actually getting (Chrome lowers it quietly if the network is slow).
+// Every 5 s: what video actually goes to Sign-Speak, shown in Settings → Testing (not saved anywhere).
+let lastVideo = null;
+function watchVideo() {
+  clearInterval(statsTimer);
+  lastVideo = null;
+  statsTimer = setInterval(async () => {
+    const stats = pc && await pc.getStats().catch(() => null);
+    stats && stats.forEach((s) => {
+      if (s.type !== 'outbound-rtp' || s.kind !== 'video' || !s.frameWidth) return;
+      const limit = s.qualityLimitationReason && s.qualityLimitationReason !== 'none' ? s.qualityLimitationReason : '';
+      const kbps = lastVideo ? Math.round((s.bytesSent - lastVideo.bytes) * 8 / (s.timestamp - lastVideo.t)) : null;
+      lastVideo = {bytes: s.bytesSent, t: s.timestamp};
+      debug('video', `Video to Sign-Speak: ${s.frameWidth}×${s.frameHeight}, ${Math.round(s.framesPerSecond || 0)} fps` +
+        (kbps != null ? `, ${kbps} kbps` : '') + (limit ? `, lowered by ${limit}` : ''));
+    });
+  }, 5000);
+}
+
+// Close the Sign-Speak connection (the camera stays on).
+let lastHangup = Promise.resolve();
+function disconnect(hangUp) {
+  if (hangUp && callId) {
+    // keepalive: the hang-up still goes out if the tab is closing.
+    lastHangup = post('/api/hangup', {call: callId}, {keepalive: true}).catch(() => {});
+  }
+  if (pc) pc.close();
+  pc = sender = callId = null;
+  if (localStorage.getItem('sv-live')) localStorage.setItem('sv-live', '');
+  clearInterval(statsTimer);
+  debug('video', '');
+  set({signing: false});
+}
+
+// The connection dropped: connect again by itself, or stop with a clear message.
+async function lost(msg, mayRetry = true) {
+  renewRetry();
+  disconnect(true);
+  if (mayRetry && !retried && S.running && stream) {
+    retried = true;
+    if (S.callMuted) return rest();   // no hurry while you're muted
+    set({conn: 'reconnecting'});
+    status(msg + ' Reconnecting…', 'bad');
+    return reconnect();
+  }
+  stop(true, 'lost');
+  status(msg + ' Press Start to try again.' + micNote(), 'bad');
+}
+
+// One automatic reconnect, and another only once it has worked for 30 s since. (During an outage
+// Sign-Speak may admit and then fail at once; that must not open session after session.)
+function renewRetry() {
+  if (liveSince && performance.now() - liveSince > 30000) retried = false;
+  liveSince = 0;
+}
+
+// Tries for about 2 minutes, waiting longer each time. While there's no network, or Sign-Speak is busy, a
+// try fails before a session opens, so trying again costs nothing. The first one that opens ends this.
+const RETRY_FOR = 120;   // seconds
+async function reconnect() {
+  const gen = epoch, begun = performance.now();
+  let why = '';
+  for (let wait = 0; performance.now() - begun < RETRY_FOR * 1000; wait = Math.min(wait + 2, 15)) {   // seconds before each try
+    if (wait) await new Promise((r) => setTimeout(r, wait * 1000));
+    if (gen !== epoch) return;   // Stop or Start was pressed meanwhile
+    try { return await connect(gen); } catch (e) {
+      if (gen !== epoch) return;
+      why = e.message;
+      disconnect(true);   // hangs up a call this try may already have opened
+      if (!e.mayPass) break;
+      if (S.callMuted) return rest();
+      set({conn: 'reconnecting'});
+      status(why + ' Still trying…', 'bad');
+    }
+  }
+  stop(true, 'lost');
+  status(`Couldn't reconnect: ${why} Press Start to try again.` + micNote(), 'bad');
+}
+
+// Muted for long, or the connection dropped while muted: close it, but keep the camera and the Sign Voice
+// microphone on. wake() connects again when you unmute.
+function rest() {
+  renewRetry();
+  epoch++;
+  disconnect(true);
+  set({conn: 'resting'});
+  status(`Paused while you're muted in ${S.callApp}. Sign-Speak is disconnected to save your minutes, and connects again when you unmute.`);
+}
+function wake() {
+  set({conn: 'connecting'});
+  return reconnect();
+}
+// The call ended while resting: stop, instead of opening a session for nobody. Not at once, because the
+// mute button can also be out of sight for a moment (e.g. when the helper's watcher restarts).
+let callOverTimer = null;
+function callOver() {
+  status('Your call seems to be over. Sign Voice stops in a minute.');
+  callOverTimer = setTimeout(() => {
+    if (S.conn !== 'resting' || S.callMuted) return;
+    stop(true, 'ended');
+    status('Stopped, because your call ended while you were muted. Press Start for the next one.' + micNote());
+  }, 60000);
+}
+
+// Quitting the Mac app: stop, and wait (at most 2.5 s) until the hang-up has reached Sign-Speak.
+window.svQuit = async () => {
+  stop();
+  await Promise.race([lastHangup, new Promise((r) => setTimeout(r, 2500))]);
+};
+
+// In the Mac app: the Mac's microphone is Sign Voice from Start on, and goes back when you press Stop or quit.
+// The app answers by setting svMicSwitched: whether the microphone is on Sign Voice now because of us.
+function nativeMic(on) {
+  if (NATIVE && window.webkit && webkit.messageHandlers.window) webkit.messageHandlers.window.postMessage({micSwitch: on});
+}
+const micNote = () => window.svMicSwitched ? ' The Mac\'s microphone is still Sign Voice. Quitting Sign Voice switches it back.' : '';
+
+// conn says why: 'idle' = you pressed Stop or quit; 'lost' or 'ended' = it stopped by itself. Then the microphone
+// stays on Sign Voice, so a call that's still going can't suddenly hear the room without you knowing.
+function stop(hangUp = true, conn = 'idle') {
+  if (conn === 'idle') nativeMic(false);
+  epoch++;
+  disconnect(hangUp);
+  localStorage.removeItem('sv-live');
+  hush();
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+  $('preview').srcObject = null;
+  $('stage').classList.remove('live');
+  set({running: false, conn, pretend: false, noCamera: false});
+}
+
+// ---------- camera ----------
+// "Don't Allow" was clicked when macOS asked about the camera. It won't ask again, so Setup shows the way
+// to the setting. (In Chrome the browser's own message is shown.)
+function cameraRefused(e) {
+  if (!NATIVE || e.name !== 'NotAllowedError') return false;
+  window.SV_CAMERA = 'denied';
+  refreshSetup();
+  return true;
+}
+
+// Which camera Sign-Speak reads your signing from, saved by its name. '' = automatic: the built-in
+// camera, or else the first real one. Choose the same camera in the call app.
+const BUILT_IN = /facetime|macbook|built-in/i;
+const DESK_VIEW = /desk view/i;                 // Continuity Camera's overhead view of the desk: never for signing
+const NOT_AUTO = /virtual|desk view/i;          // never picked by themselves (can still be chosen by name)
+let cameraNow = '';                             // the chosen camera, as saved; a failed switch goes back to it
+// The name as macOS shows it (Chrome adds a USB id such as "(046d:0825)").
+const cameraName = (d) => (d && d.label || '').replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, '');
+function findCamera(devices, cam) {
+  const cams = devices.filter((d) => d.kind === 'videoinput' && d.label);
+  const real = cams.filter((d) => !NOT_AUTO.test(d.label));
+  if (cam === 'usb') return real.find((d) => /usb/i.test(d.label)) || real.find((d) => !BUILT_IN.test(d.label));   // older setting
+  const named = cam && cams.find((d) => cameraName(d) === cam);
+  return named || real.find((d) => BUILT_IN.test(d.label)) || real[0];
+}
+
+// The Camera list in Settings. Apple's web engine only names cameras once one has been on.
+async function fillCameras() {
+  const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+  const cams = devices.filter((d) => d.kind === 'videoinput' && d.label);
+  if (cameraNow === 'usb' && cams.length) {       // older setting: from now on it's saved by name
+    const d = findCamera(devices, 'usb');
+    if (d) { cameraNow = cameraName(d); post('/api/camera', {camera: cameraNow}).catch(() => {}); }
+  }
+  const names = [...new Set(cams.filter((d) => !DESK_VIEW.test(d.label)).map(cameraName))];
+  const opts = [new Option('Automatic (built-in camera first)', '')].concat(names.map((n) => new Option(n, n)));
+  if (cameraNow && !names.includes(cameraNow)) {
+    opts.push(new Option(cameraNow === 'usb' ? 'USB camera' : names.length ? cameraNow + ' (not connected)' : cameraNow, cameraNow));
+  }
+  $('camera').replaceChildren(...opts);
+  $('camera').value = cameraNow;
+  $('camera-list-note').hidden = names.length > 0;
+}
+navigator.mediaDevices.addEventListener('devicechange', () => { fillCameras(); checkCamera(); });
+
+// Chrome only names cameras and speakers (e.g. BlackHole) after permission. The microphone is
+// only asked for so the speakers get names; it's switched off straight away and never sent.
+async function askPermissionOnce() {
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  if (devices.every((d) => d.label)) return;
+  const s = await navigator.mediaDevices.getUserMedia({video: true, audio: !NATIVE});   // the Mac app never needs the mic
+  s.getTracks().forEach((t) => t.stop());
+}
+
+async function openCamera(cam) {
+  const dev = findCamera(await navigator.mediaDevices.enumerateDevices(), cam);
+  const [w, h] = choice('picture').split('x').map(Number);   // Large 1280×720, or Small 640×480 (Sign-Speak's FAQ tip)
+  const video = {width: w, height: h};
+  if (dev) video.deviceId = {exact: dev.deviceId};
+  const s = await navigator.mediaDevices.getUserMedia({video});
+  const track = s.getVideoTracks()[0], st = track.getSettings();
+  if ('contentHint' in track) track.contentHint = 'detail';   // keep the full picture size (see connect)
+  track.onended = checkCamera;   // only comes when the camera goes away, not when we stop it
+  const note = $('camera-note');
+  note.hidden = false;
+  fillCameras();   // the camera is on, so every camera's name is known now
+  const used = cameraName(track) || 'the default camera';
+  const missing = cam && cam !== 'usb' && cameraName(dev) !== cam;
+  note.textContent = missing ? `${cam} isn't connected, so ${used} is used.`
+    : st.height && st.height < 360 ? `This camera only gives a small picture (${st.width}×${st.height}). Translation may be less accurate.`
+    : `Camera: ${used}, ${st.width}×${st.height}.`;
+  return s;
+}
+
+async function switchCamera(cam) {
+  const fresh = await openCamera(cam);
+  const track = fresh.getVideoTracks()[0], to = sender;
+  try {
+    if (stream && to && !S.callMuted) await to.replaceTrack(track);   // Sign-Speak carries on with the new camera
+  } catch (e) {
+    if (sender === to) { track.stop(); throw e; }   // still connected, so it really failed: don't leave the new camera on
+  }
+  if (!stream) return track.stop();   // stopped meanwhile
+  stream.getVideoTracks().forEach((t) => { t.stop(); stream.removeTrack(t); });
+  stream.addTrack(track);
+  $('preview').srcObject = stream;
+  set({noCamera: false});
+}
+
+let cameraChain = Promise.resolve();   // one switch at a time, in the order chosen
+
+// The camera went away by itself (unplugged, or an iPhone that moved off): use another one, or say so in red.
+// The camera chosen in Settings was plugged in (again): use that one. Checked whenever a camera comes or goes.
+const cameraTrack = () => S.running && stream && stream.getVideoTracks()[0];
+function checkCamera() {
+  if (!cameraTrack()) return;
+  if (cameraTrack().readyState === 'ended') set({noCamera: true});
+  cameraChain = cameraChain.then(async () => {
+    await new Promise((r) => setTimeout(r, 1000));   // give the Mac a moment to update its list of cameras
+    const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+    const track = cameraTrack();
+    if (!track) return;   // stopped meanwhile
+    const old = cameraName(track) || 'The camera', gone = track.readyState === 'ended';
+    const chosenIsBack = old !== cameraNow && devices.some((d) => d.kind === 'videoinput' && cameraName(d) && cameraName(d) === cameraNow);
+    if (!gone && !chosenIsBack) return;
+    try {
+      await switchCamera(cameraNow);
+      const now = stream && cameraName(stream.getVideoTracks()[0]);
+      if (now === old) status(`${old} stopped for a moment. It's back.`, 'good');
+      else if (now && gone) status(`${old} stopped, so Sign Voice now uses ${now}. Choose it in your call app too.`, 'bad');
+      else if (now) status(`${now} is connected, so Sign Voice now uses it. Choose it in your call app too.`, 'good');
+    } catch (e) {
+      if (gone) status(`${old} stopped, so Sign Voice can't see you sign. Plug it back in, or choose another camera in Settings.`, 'bad');
+    }
+  });
+}
+$('camera').onchange = () => {
+  const cam = $('camera').value;
+  cameraChain = cameraChain.then(async () => {
+    try {
+      if (stream) { status('Switching camera…'); await switchCamera(cam); }
+    } catch (e) {
+      if ($('camera').value === cam) $('camera').value = cameraNow;
+      return status('Couldn\'t switch camera: ' + e.message, 'bad');
+    }
+    cameraNow = cam;
+    try {
+      const res = await post('/api/camera', {camera: cam});
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const track = stream && stream.getVideoTracks()[0];
+      status(`Using ${track ? cameraName(track) : cam || 'the built-in camera'}. Choose the same camera in your call app too.`, 'good');
+    } catch (e) {
+      status('Couldn\'t save the camera choice: ' + e.message, 'bad');
+    }
+  });
+};
+
+// ---------- follow the call app's mute button (Zoom, FaceTime, Google Meet) ----------
+// Muted = you're not talking to the call: no yellow frame, no translation, no voice, and no
+// video goes to Sign-Speak. Unmute = carry on.
+function setCall(c) {
+  if (!c) return;
+  $('perm-note').hidden = c.state !== 'noperm';
+  checkMic(c);
+  const muted = c.state === 'muted';
+  clearTimeout(callOverTimer);
+  if (S.conn === 'resting' && !muted) {
+    set({callMuted: false});
+    active();
+    return c.state === 'nomeeting' ? callOver() : wake();
+  }
+  if (muted === S.callMuted) return muted ? set({callApp: c.app || 'the call'}) : undefined;
+  set({callMuted: muted, callApp: muted ? c.app || 'the call' : S.callApp, signing: false});
+  active();   // the idle minutes start again
+  if (muted) {
+    hush();
+    $('check').classList.remove('show');
+    if (sender) sender.replaceTrack(null).catch(() => {});
+    if (S.running) status(`Paused while you're muted in ${S.callApp}. Unmute to sign.`);
+  } else {
+    const track = stream && stream.getVideoTracks()[0];
+    if (sender && track) sender.replaceTrack(track).catch(() => {});
+    if (S.running && S.conn === 'live') showReady();
+  }
+}
+
+// Live mute changes from the helper.
+(function listen() {
+  const es = new EventSource('/events');
+  es.onopen = () => { if (S.helperDown) location.reload(); };
+  es.onmessage = (e) => { const m = JSON.parse(e.data); if (m.call) setCall(m.call); };
+  es.onerror = () => { es.close(); setTimeout(listen, 3000); };
+})();
+
+// ---------- buttons and start-up ----------
+$('start').onclick = () => {
+  if (!S.running) return start();
+  stop();
+  status('Stopped.');
+};
+$('pretend').onclick = () => set({pretend: !S.pretend});
+// While you're muted nobody would hear it: say so, and keep what you typed.
+function sayIfHeard(text) {
+  if (!S.callMuted) { say(text); return true; }
+  status(`You're muted in ${S.callApp}, so nobody would hear that. Unmute first.`, 'bad');
+  return false;
+}
+$('test-voice').onclick = () => $('sink').value === 'speakers' ? say('Hello, this is Sign Voice.') : sayIfHeard('Hello, this is Sign Voice.');
+$('type-form').onsubmit = (e) => { e.preventDefault(); if (sayIfHeard($('type-text').value)) $('type-text').value = ''; };
+addEventListener('pagehide', () => stop(true, 'ended'));   // Reload isn't Stop: the microphone stays on Sign Voice. (Apple's web engine never sends "beforeunload".)
+
+fetch('/api/status').then((r) => r.json()).then((s) => {
+  cameraNow = s.camera === 'macbook' ? '' : s.camera || '';   // "macbook" (older setting) = automatic
+  fillCameras();
+  set({hasKey: s.key});
+  setCall(s.call);
+  if (!s.key) status('Practice mode: there\'s no Sign-Speak key yet. Add it in Setup.', 'bad');
+  // Still marked as running: the page crashed or was forced to quit. Say so, and end the session it left.
+  const left = NATIVE ? localStorage.getItem('sv-live') : null;
+  if (left === null || S.running) return;
+  localStorage.removeItem('sv-live');
+  if (left) post('/api/hangup', {call: left}).catch(() => {});
+  set({conn: 'lost'});
+  status('Sign Voice stopped unexpectedly. Press Start to go on.', 'bad');
+}).catch(() => {
+  set({helperDown: true});
+  status('The Sign Voice helper isn\'t running. ' + (NATIVE ? 'Quit Sign Voice and open it again.' : 'Run start.sh again.'), 'bad');
+});
+listOutputs().catch(() => {});
+render();
+
+// ---------- setup checklist ----------
+// One line per step; a green tick when it's done. Shown by itself while a needed step is missing.
+// Needed: the camera, the key, and one way into a call. For Google Meet that's only the extension; other call apps
+// need a microphone on the Mac. (Without the Mac app, in Chrome, Meet needs that too: the app sends Meet the voice.)
+// refused: what a step says and offers after "Don't Allow" was clicked. macOS never asks a second time.
+const APPS = APP_VOICE ? 'For Zoom and other call apps (skip this for Google Meet)' : 'For your call app';
+const STEPS = [
+  {id: 'camera', group: '', title: 'Allow the camera',
+   text: NATIVE ? 'Your Mac asks once. Click Allow.' : 'Chrome asks once. It also asks about the microphone, only so it can list the Sign Voice microphone. Your microphone is never used.',
+   actions: [['Allow camera', async () => {
+     try {
+       const s = await navigator.mediaDevices.getUserMedia({video: true, audio: !NATIVE});
+       s.getTracks().forEach((t) => t.stop());
+       window.SV_CAMERA = 'allowed';
+     } catch (e) { if (!cameraRefused(e)) throw e; }
+   }]],
+   refused: {text: 'Your Mac is set not to let Sign Voice use the camera. Click Open settings and turn on Sign Voice. Then quit Sign Voice and open it again.',
+     actions: [['Open settings', () => ask('/api/open', {what: 'camera'})]]}},
+  {id: 'key', group: '', title: 'Add your Sign-Speak key',
+   text: 'At client.sign-speak.com, create a secret key (it starts with s8k_sk_) and paste it here. It stays on this Mac.',
+   key: true},
+  {id: 'meet', group: 'For Google Meet in Chrome', title: 'Add Sign Voice to Google Meet',
+   text: (APP_VOICE ? 'Gives Google Meet the microphone Sign Voice, and lets Sign Voice see when you mute there.' : 'Lets Sign Voice see when you mute in Google Meet.') + `
+     1. Click the button. It opens Chrome's Extensions page, and shows the meet-extension folder in Finder.
+     2. On the Extensions page, turn on Developer mode, then drag the folder onto the page. If Sign Voice is already there, click its round arrow instead.
+     3. Open Google Meet (if it's open, reload it).${APP_VOICE ? ' If Chrome asks about the microphone, click Allow. Then choose the microphone Sign Voice: until you do, Meet hears your room.' : ''} The tick comes when Meet is open.
+     If the extension is gone after Chrome restarts, do this again.`.replace(/\n +/g, '\n'),
+   actions: [['Show the extension', () => ask('/api/open', {what: 'extensions'})]]},
+  {id: 'blackhole', group: APPS, title: 'Install BlackHole 2ch',
+   text: 'It carries the voice into your call app. Its page asks for a donation before the download. To get it free, click "I can\'t afford to donate" there, then use Homebrew or its Discord, and choose 2ch. Installing asks for your Mac password. If you\'re asked to restart your Mac, do that, then open Sign Voice again: Setup carries on here.',
+   actions: [['Get BlackHole', () => window.open('https://existential.audio/blackhole/', '_blank', 'noopener')]]},
+  {id: 'mic', group: APPS, title: 'Create the Sign Voice microphone',
+   text: 'Adds a microphone called "Sign Voice" for your call apps.',
+   actions: [['Create it', () => ask('/api/make-mic', {})]]},
+  {id: 'ax', group: APPS, title: 'Let Sign Voice see when you mute',
+   text: 'In the list that opens, turn on Sign Voice. If Sign Voice is already on but this step stays unticked, macOS is remembering an older copy: select Sign Voice, click the minus button, then click plus and choose Sign Voice from Applications. If your Mac asks to let Sign Voice control System Events, click OK.',
+   actions: [['Open settings', () => ask('/api/open', {what: 'accessibility'})]],
+   refused: {text: 'Your Mac is set not to let Sign Voice use System Events, which it needs to see the mute button. Click Open settings, find Sign Voice in the list, and turn on System Events under it.',
+     actions: [['Open settings', () => ask('/api/open', {what: 'automation'})]]}},
+  {id: 'app', group: 'Optional', title: 'Give Sign Voice its own app icon',
+   text: 'Installs Sign Voice as its own app, with its own icon in the Dock. Chrome asks you to confirm: click Install. From then on, open Sign Voice Helper, and it opens this app.',
+   actions: [['Install app', async () => {
+     if (!installOffer) throw new Error('Chrome isn\'t offering to install yet. Wait a few seconds and try again.');
+     await installOffer.prompt();
+     installOffer = null;
+   }]]},
+  {id: 'voice', group: 'Optional', title: 'Download a natural voice',
+   text: 'Click the (i) next to System Voice, choose English (United States), and download Evan (Enhanced) or Ava (Premium). Sign Voice uses it by itself.',
+   actions: [['Open voice settings', () => ask('/api/open', {what: 'voices'})]]},
+];
+const TICK = '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function buildSetup() {
+  let group = null, list;
+  for (const step of STEPS) {
+    if (step.id === 'app' && (NATIVE || !('onbeforeinstallprompt' in window))) continue;   // already an app
+    if (step.group !== group) {
+      group = step.group;
+      list = document.createElement('ul');
+      const box = Object.assign(document.createElement('div'), {className: 'group'});
+      box.append(list);
+      if (group) $('steps').append(Object.assign(document.createElement('div'), {className: 'group-title', textContent: group}));
+      $('steps').append(box);
+    }
+    const li = document.createElement('li');
+    li.id = 'step-' + step.id;
+    const tick = document.createElement('div');
+    tick.className = 'tick';
+    tick.innerHTML = TICK;
+    const body = document.createElement('div');
+    const title = document.createElement('div');
+    title.className = 'step-title';
+    title.textContent = step.title;
+    body.append(title, Object.assign(document.createElement('div'), {className: 'step-text'}),
+      Object.assign(document.createElement('div'), {className: 'step-actions'}));
+    li.append(tick, body);
+    list.append(li);
+    drawStep(step, false);
+  }
+}
+
+// A step's words and buttons: its usual ones, or the ones for "Don't Allow".
+function drawStep(step, refused) {
+  const li = $('step-' + step.id), now = refused ? step.refused : step;
+  const text = li.querySelector('.step-text'), actions = li.querySelector('.step-actions');
+  const say = (words, bad) => { text.className = bad ? 'step-text bad' : 'step-text'; text.textContent = words; };
+  const run = async (fn) => {
+    say(now.text);
+    try { await fn(); } catch (e) { say(e.message, true); }
+    refreshSetup();
+  };
+  li.dataset.refused = refused;
+  say(now.text);
+  actions.replaceChildren();
+  if (step.key) {
+    const input = Object.assign(document.createElement('input'), {type: 'password', placeholder: 's8k_sk_…', autocomplete: 'off'});
+    input.setAttribute('aria-label', 'Sign-Speak secret key');
+    const save = Object.assign(document.createElement('button'), {className: 'btn primary', type: 'button', textContent: 'Save'});
+    save.onclick = () => run(async () => {
+      const out = await ask('/api/key', {key: input.value});
+      input.value = '';
+      const practicing = S.running && !S.hasKey;
+      if (practicing) stop();   // Practice mode has no connection, so it needs a new Start
+      set({hasKey: true});
+      status((out.checked ? 'Key saved and checked with Sign-Speak.' : 'Key saved. (Sign-Speak couldn\'t be reached to check it.)') +
+        (practicing ? ' Press Start to go live.' : ''), 'good');
+    });
+    input.onkeydown = (e) => { if (e.key === 'Enter') save.click(); };
+    actions.append(input, save);
+  }
+  for (const [label, fn] of now.actions || []) {
+    const b = Object.assign(document.createElement('button'), {className: 'btn', type: 'button', textContent: label});
+    b.onclick = () => run(fn);
+    actions.append(b);
+  }
+}
+
+let setupTimer = null;
+async function refreshSetup() {
+  const [st, devices] = await Promise.all([
+    fetch('/api/setup').then((r) => r.json()).catch(() => null),
+    navigator.mediaDevices.enumerateDevices().catch(() => []),
+  ]);
+  if (!st || !st.voice) return;
+  const labels = devices.filter((d) => d.kind === 'audioinput').map((d) => d.label);
+  const named = devices.some((d) => d.label);
+  const voiceGood = choice('voice') === 'default-male' ? st.voice.male_good : st.voice.female_good;
+  const done = {
+    camera: named,
+    blackhole: labels.some((l) => /blackhole/i.test(l)),
+    mic: labels.some((l) => /^sign voice/i.test(l)),
+    key: st.key,
+    ax: st.ax === 'ok',
+    voice: voiceGood,
+    app: st.app_installed,
+    meet: !!st.meet,   // the extension has been heard from (it reports from any Google Meet page)
+  };
+  if (NATIVE) {
+    // The Mac app knows these without device names: macOS's camera answer, and its own audio tool.
+    done.camera = named || window.SV_CAMERA === 'allowed';
+    done.blackhole = !!(st.devices && st.devices.blackhole);
+    done.mic = !!(st.devices && st.devices.mic);
+  } else if (!named) done.blackhole = done.mic = false;   // can't tell until the camera step is done
+  const refused = {camera: !done.camera && window.SV_CAMERA === 'denied', ax: st.ax === 'noauto'};
+  for (const step of STEPS) if (step.refused && $('step-' + step.id).dataset.refused !== String(refused[step.id])) drawStep(step, refused[step.id]);
+  for (const step of STEPS) $('step-' + step.id) && $('step-' + step.id).classList.toggle('done', !!done[step.id]);
+  const forAll = done.camera && done.key, forApps = done.blackhole && done.mic && done.ax, forMeet = APP_VOICE && done.meet;
+  const ready = forAll && (forApps || forMeet);
+  $('setup-done').hidden = !ready;
+  $('setup-done').textContent = forApps ? 'All set. In Zoom or Google Meet, choose the microphone Sign Voice.' : 'All set for Google Meet. Choose the microphone Sign Voice there.';
+  if (ready) localStorage.setItem('sv-setup-done', '1');
+  // What's missing, for the dot on the Setup button. Not missing: the mute check, while it's still checking (a few
+  // seconds after opening); the extension, if it was there before (it's only heard from while Meet is open).
+  if (forMeet) localStorage.setItem('sv-meet-seen', '1');
+  const meetBefore = APP_VOICE && !!localStorage.getItem('sv-meet-seen');
+  const appsOk = forApps || (done.blackhole && done.mic && st.ax === 'unknown');
+  const missing = !(forAll && (appsOk || (meetBefore && !done.mic)));
+  $('setup-btn').classList.toggle('attention', missing);
+  if (NATIVE && st.devices && 'mic' in st.devices) {
+    S.macMic = done.mic || done.blackhole;
+    $('sink-note').hidden = S.macMic || meetBefore;
+    checkMic();
+  }
+  return missing ? false : ready;
+}
+
+function showSetup(on) {
+  const sheet = $('setup');
+  if (on && !sheet.open) sheet.showModal();
+  if (!on && sheet.open) sheet.close();
+  clearInterval(setupTimer);
+  if (on) { refreshSetup(); setupTimer = setInterval(refreshSetup, 4000); }   // picks up changes made in System Settings
+}
+$('setup').addEventListener('close', () => clearInterval(setupTimer));
+$('setup-btn').onclick = () => showSetup(!$('setup').open);
+$('settings-btn').onclick = () => $('settings').showModal();
+
+// How wide this Mac draws scrollbars (0 when they only appear while scrolling), so the compact
+// sheets' titles line up with their contents.
+{
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:absolute;top:-999px;width:100px;height:100px;overflow:scroll';
+  document.body.append(probe);
+  document.documentElement.style.setProperty('--sbw', (probe.offsetWidth - probe.clientWidth) + 'px');
+  probe.remove();
+}
+
+// Window sizes: full, compact (beside a call) and video only (just the camera). In the Mac app the
+// window itself also changes size, and the two small ones stay on top of the call app.
+var viewMode = 'full', modeBefore = 'compact';   // var: the status label reads it before this line runs
+function setMode(mode) {
+  if (!['full', 'compact', 'video'].includes(mode)) mode = 'full';
+  if (mode === 'video' && viewMode !== 'video') modeBefore = viewMode;
+  viewMode = mode;
+  document.documentElement.classList.toggle('compact', mode === 'compact');
+  document.documentElement.classList.toggle('videoonly', mode === 'video');
+  localStorage.setItem('sv-mode', mode);
+  showVoStatus();
+  localStorage.setItem('sv-mode-before', modeBefore);
+  $('compact-btn').setAttribute('aria-label', mode === 'compact' ? 'Full window' : 'Compact window');
+  $('compact-btn').title = mode === 'compact' ? 'Back to the full window' : 'Compact window: a small window that stays beside your call';
+  if (NATIVE && window.webkit && webkit.messageHandlers.window) webkit.messageHandlers.window.postMessage({mode});
+}
+$('compact-btn').onclick = () => setMode(viewMode === 'compact' ? 'full' : 'compact');
+$('video-btn').onclick = () => setMode('video');
+document.querySelector('header').addEventListener('dblclick', (e) => {
+  if (e.target.closest('button') || !NATIVE || !window.webkit || !webkit.messageHandlers.window) return;
+  webkit.messageHandlers.window.postMessage({titlebarDoubleClick: true});
+});
+// Video only has no title bar: a double-click on the video does the same thing there.
+$('stage').addEventListener('dblclick', (e) => {
+  if (viewMode !== 'video' || e.target.closest('button') || !NATIVE || !window.webkit || !webkit.messageHandlers.window) return;
+  webkit.messageHandlers.window.postMessage({titlebarDoubleClick: true});
+});
+$('vo-exit').onclick = () => setMode(modeBefore);
+$('vo-start').onclick = () => $('start').click();
+modeBefore = localStorage.getItem('sv-mode-before') || 'compact';
+setMode(localStorage.getItem('sv-mode') || (localStorage.getItem('sv-compact') ? 'compact' : 'full'));
+// Chrome offers to install the page as an app; keep the offer for the "Install app" button.
+let installOffer = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installOffer = e; });
+addEventListener('appinstalled', () => { installOffer = null; setTimeout(refreshSetup, 1500); });
+buildSetup();
+// Setup opens by itself only until everything has been set up once. After that, a dot on the
+// Setup button says if something needs attention, and the window never jumps out at you.
+refreshSetup().then((ready) => { if (ready === false && !localStorage.getItem('sv-setup-done')) showSetup(true); });
+setInterval(() => { if (!$('setup').open) refreshSetup(); }, 30000);
+navigator.mediaDevices.addEventListener('devicechange', () => refreshSetup());
+</script>
+</body>
+</html>

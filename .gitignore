@@ -1,0 +1,9 @@
+.keys
+.venv/
+__pycache__/
+settings.json
+server.log
+dist/
+.DS_Store
+PLAN.md
+CLAUDE.md

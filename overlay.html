@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign Voice overlay</title>
+<!-- OBS browser source placed over the camera (any 16:9 size; sizes scale with the height).
+     Transparent except: the yellow frame + badge while signing/speaking, and captions
+     if the URL has ?captions=1. -->
+<style>
+  :root { --yellow: #FFD400; --glass: rgba(14, 14, 16, .74); --edge: rgba(255, 255, 255, .14); }
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
+    font-family: -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased; }
+
+  /* Frame: thin yellow edge with a soft glow inside, like an active-speaker highlight. */
+  #frame { position: fixed; inset: 0; border: .95vh solid var(--yellow); border-radius: 1.4vh;
+    box-shadow: inset 0 0 3.2vh rgba(255, 212, 0, .38); box-sizing: border-box;
+    opacity: 0; transition: opacity .18s ease-out; }
+  #frame.on { opacity: 1; }
+
+  /* Badge, top left: what's happening right now. */
+  #badge { position: fixed; top: 3vh; left: 3vh; display: flex; align-items: center; gap: 1.1vh;
+    padding: 1.05vh 2vh 1.05vh 1.6vh; border-radius: 99vh; background: var(--glass);
+    border: 1px solid var(--edge); color: #fff; font-size: 2.6vh; font-weight: 600; letter-spacing: .01em;
+    backdrop-filter: blur(1.2vh); -webkit-backdrop-filter: blur(1.2vh);
+    opacity: 0; transform: translateY(-.8vh); transition: opacity .18s ease-out, transform .18s ease-out; }
+  #badge.on { opacity: 1; transform: none; }
+  #badge .sub { color: rgba(255, 255, 255, .62); font-weight: 500; }
+  .dot { width: 1.3vh; height: 1.3vh; border-radius: 50%; background: var(--yellow);
+    box-shadow: 0 0 0 0 rgba(255, 212, 0, .6); animation: pulse 1.4s infinite; }
+  @keyframes pulse { 70% { box-shadow: 0 0 0 1.1vh rgba(255, 212, 0, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 212, 0, 0); } }
+  .bars { display: none; align-items: center; gap: .32vh; height: 2.2vh; }
+  .bars i { width: .42vh; height: 100%; border-radius: .3vh; background: var(--yellow); animation: eq .9s ease-in-out infinite; }
+  .bars i:nth-child(2) { animation-delay: -.3s; } .bars i:nth-child(3) { animation-delay: -.6s; } .bars i:nth-child(4) { animation-delay: -.15s; }
+  @keyframes eq { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
+  #badge.speaking .dot { display: none; }
+  #badge.speaking .bars { display: flex; }
+
+  /* Captions, bottom centre. */
+  #cap { position: fixed; left: 50%; bottom: 5.5vh; max-width: 84vw; transform: translate(-50%, .8vh);
+    padding: 1.3vh 2.6vh; border-radius: 1.5vh; background: var(--glass); border: 1px solid var(--edge);
+    backdrop-filter: blur(1.2vh); -webkit-backdrop-filter: blur(1.2vh);
+    color: #fff; font-size: 4.1vh; font-weight: 600; line-height: 1.28; text-align: center;
+    text-shadow: 0 .1vh .3vh rgba(0, 0, 0, .35); opacity: 0; transition: opacity .2s, transform .2s; }
+  #cap.on { opacity: 1; transform: translate(-50%, 0); }
+  #cap.interim { color: rgba(255, 255, 255, .72); }
+</style>
+</head>
+<body>
+<div id="frame"></div>
+<div id="badge"><span class="dot"></span><span class="bars"><i></i><i></i><i></i><i></i></span><span id="label"></span></div>
+<div id="cap"></div>
+<script>
+const showCaptions = new URLSearchParams(location.search).get('captions') === '1';
+const $ = (id) => document.getElementById(id);
+let hideTimer = null;
+
+// Keep captions to about two lines: show the newest words.
+function lastWords(text, max = 90) {
+  if (text.length <= max) return text;
+  const cut = text.slice(-max);
+  return '…' + cut.slice(cut.indexOf(' ') + 1);
+}
+
+function render(s) {
+  const on = s.signing || s.speaking;
+  const speaking = s.speaking && !s.signing;
+  $('frame').classList.toggle('on', on);
+  $('badge').classList.toggle('on', on);
+  $('badge').classList.toggle('speaking', speaking);
+  if (on) $('label').innerHTML = speaking ? 'Speaking <span class="sub">· AI voice</span>' : 'Signing <span class="sub">· ASL</span>';
+  if (!showCaptions) return;
+  const interim = !!(s.signing && s.interim);
+  const text = interim ? s.interim : s.caption;
+  $('cap').classList.toggle('interim', interim);
+  if (text) {
+    $('cap').textContent = lastWords(text);
+    $('cap').classList.add('on');
+    clearTimeout(hideTimer);
+    if (!on) hideTimer = setTimeout(() => $('cap').classList.remove('on'), 4000);
+  }
+}
+
+function connect() {
+  const es = new EventSource('/events');
+  es.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if ('signing' in m) render(m);
+  };
+  es.onerror = () => { es.close(); setTimeout(connect, 2000); };
+}
+connect();
+</script>
+</body>
+</html>
