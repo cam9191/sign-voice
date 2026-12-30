@@ -228,6 +228,8 @@
   .step-text { font-size: .85rem; color: var(--text-2); margin: 3px 0 10px; white-space: pre-line; }
   .step-text.bad { color: var(--red-text); }
   .done .step-text, .done .step-actions { display: none; }
+  .done .step-text.bad { display: block; }   /* an error still shows */
+  #step-key.done .step-actions { display: flex; margin-top: 8px; }   /* the key can always be replaced */
   .step-actions { display: flex; gap: 8px; flex-wrap: wrap; }
   .step-actions .btn { height: 34px; font-size: .88rem; }
   .step-actions input { flex: 1; min-width: 200px; height: 34px; padding: 0 10px; border-radius: 7px; background: var(--bg); border: 1px solid var(--line-strong); }
@@ -1463,10 +1465,12 @@ async function refreshSetup() {
   const refused = {camera: !done.camera && window.SV_CAMERA === 'denied', ax: st.ax === 'noauto'};
   for (const step of STEPS) if (step.refused && $('step-' + step.id).dataset.refused !== String(refused[step.id])) drawStep(step, refused[step.id]);
   for (const step of STEPS) $('step-' + step.id) && $('step-' + step.id).classList.toggle('done', !!done[step.id]);
+  const keyBox = document.querySelector('#step-key input');
+  if (keyBox) keyBox.placeholder = done.key ? 'Paste a new key to replace the saved one' : 's8k_sk_…';
   const forAll = done.camera && done.key, forApps = done.blackhole && done.mic && done.ax, forMeet = APP_VOICE && done.meet;
   const ready = forAll && (forApps || forMeet);
   $('setup-done').hidden = !ready;
-  $('setup-done').textContent = forApps ? 'All set. In Zoom or Google Meet, choose the microphone Sign Voice.' : 'All set for Google Meet. Choose the microphone Sign Voice there.';
+  $('setup-done').textContent = forApps ? 'All set. In Zoom or Google Meet, choose the microphone Sign Voice. If it doesn\'t connect, choose BlackHole 2ch: it carries the same voice.' : 'All set for Google Meet. Choose the microphone Sign Voice there.';
   if (ready) localStorage.setItem('sv-setup-done', '1');
   // What's missing, for the dot on the Setup button. Not missing: the mute check, while it's still checking (a few
   // seconds after opening); the extension, if it was there before (it's only heard from while Meet is open).

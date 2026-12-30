@@ -30,7 +30,7 @@ Needs a Mac: Apple silicon with macOS 12 or later (kept up to date), or Intel wi
 Nothing else to install for Google Meet: Sign Voice brings its own Python for its helper.
 Works best in **Google Meet** in Chrome. In Zoom, the speaker highlight needs 3 or more people in the meeting.
 
-1. Download **Sign Voice.dmg**: [DMG LINK]. Open it and drag **Sign Voice** into Applications, then open it.
+1. Download [**Sign Voice.dmg** (Google Drive)](https://drive.google.com/file/d/1rXB0VrVAFidQhCZm6r-R9SjEQO0sPt7n/view?usp=sharing). Open it and drag **Sign Voice** into Applications, then open it.
    The first time, macOS says **"Sign Voice" Not Opened** ("Apple could not verify…"), because
    the app isn't notarized by Apple. Click **Done**, not Move to Trash (the highlighted button, so
    don't press Return). Then go to System Settings → Privacy & Security, scroll down, click
@@ -40,6 +40,7 @@ Works best in **Google Meet** in Chrome. In Zoom, the speaker highlight needs 3 
    - **Allow the camera.** Click Allow when your Mac asks.
    - **Add your Sign-Speak key.** Create a secret key at client.sign-speak.com (it starts with `s8k_sk_`)
      and paste it in. Setup checks it with Sign-Speak before saving it, and it stays on your Mac.
+     To use a different key later, paste it into the same box in Setup.
      Without a key, Sign Voice opens in Practice mode.
 3. **Google Meet in Chrome** (nothing to install on the Mac): in Setup, click **Show the extension**. On the
    Extensions page, turn on **Developer mode**, then drag the **meet-extension** folder onto the page. Open
@@ -49,6 +50,7 @@ Works best in **Google Meet** in Chrome. In Zoom, the speaker highlight needs 3 
    open-source audio driver) from its makers and opens its installer, which needs your Mac password and
    **ends by restarting your Mac, so save your work first**. Then open Sign Voice again, create the Sign Voice
    microphone, and let Sign Voice see when you mute (Accessibility). Then choose the microphone **Sign Voice** in the call app.
+   If it doesn't connect there, choose **BlackHole 2ch**: it carries the same voice.
 5. In Sign Voice's Settings, choose the same **camera** as in the call app. Press **Start** and sign.
 
 If you clicked **Don't Allow** somewhere, that Setup step has an **Open settings** button that goes to the
