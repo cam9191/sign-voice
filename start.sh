@@ -111,6 +111,37 @@ if [[ "$1" == "--build-app" ]]; then
   swiftc -O -target x86_64-apple-macos14 audio.swift -o "$WORK/app-x86_64"
   lipo -create "$WORK/app-arm64" "$WORK/app-x86_64" -output "$APP/Contents/MacOS/Sign Voice"
 
+  # 2b. Python for the helper, inside the app, so other Macs don't need Apple's command line tools.
+  #     python-build-standalone (the build uv uses), pinned by checksum, downloaded once into .python/,
+  #     and trimmed to what server.py needs (the python3.12 program is self-contained). ~30 MB per chip.
+  PBS=20261215; PYV=3.12.16
+  typeset -A PYSUM
+  PYSUM=(aarch64 608715a9847420a9928bdf8d2fb8138b85fdd688880a5f957c25513160597255
+         x86_64  c6383b7e07bfda82bde259e716b1a66b57e794601bc883c4a60a14d5685fa995)
+  setopt local_options null_glob
+  mkdir -p .python
+  for arch in aarch64 x86_64; do
+    tgz=".python/cpython-$PYV+$PBS-$arch-apple-darwin-install_only_stripped.tar.gz"
+    if [[ ! -f "$tgz" ]]; then
+      curl -fsSL -o "$tgz.part" "https://github.com/astral-sh/python-build-standalone/releases/download/$PBS/cpython-$PYV%2B$PBS-$arch-apple-darwin-install_only_stripped.tar.gz"
+      mv "$tgz.part" "$tgz"
+    fi
+    if [[ "$(shasum -a 256 "$tgz" | cut -d' ' -f1)" != "${PYSUM[$arch]}" ]]; then
+      echo "The Python download for $arch doesn't match its checksum: $tgz"; exit 1
+    fi
+    dest="$APP/Contents/Resources/python-$arch"
+    rm -rf "$dest" "$WORK/py-$arch"; mkdir -p "$WORK/py-$arch"
+    tar -xzf "$tgz" -C "$WORK/py-$arch"; mv "$WORK/py-$arch/python" "$dest"
+    L="$dest/lib/python3.12"
+    rm -rf "$dest"/include "$dest"/share "$dest"/lib/pkgconfig "$dest"/lib/itcl* "$dest"/lib/tcl* "$dest"/lib/tk* \
+      "$dest"/lib/thread* "$dest"/lib/libtcl* "$dest"/lib/libpython* \
+      "$dest"/bin/2to3* "$dest"/bin/idle3* "$dest"/bin/pip* "$dest"/bin/pydoc3* "$dest"/bin/python3*-config \
+      "$L"/test "$L"/idlelib "$L"/tkinter "$L"/turtledemo "$L"/ensurepip "$L"/lib2to3 "$L"/pydoc_data "$L"/venv \
+      "$L"/site-packages "$L"/config-3.12-darwin "$L"/unittest/test "$L"/sqlite3/test "$L"/ctypes/test \
+      "$L"/lib-dynload/_tkinter* "$L"/turtle.py
+    find "$dest" -name __pycache__ -type d -prune -exec rm -rf {} +
+  done
+
   # 3. The icons: the "Signed speech" logo (a hand in a yellow speech bubble, on near-black), drawn
   #    by Chrome. icon.html = Mac-shaped (rounded square with a margin) for the app; maskable.html =
   #    full square with the logo in the middle, for Chrome if the page is installed.
@@ -164,8 +195,14 @@ PLIST
   SIGNER=-
   security find-certificate -c "Sign Voice Local" >/dev/null 2>&1 && SIGNER="Sign Voice Local"
   SIGNED=yes
-  if ! WHY="$(codesign --force --deep --sign "$SIGNER" "$APP" 2>&1)"; then
+  # The bundled Python's programs first (they're loose files, so --deep doesn't reach them), then the app.
+  PYCODE=()
+  for f in "$APP"/Contents/Resources/python-*/**/*(.); do
+    [[ "$(file -b "$f")" == Mach-O* ]] && PYCODE+=("$f")
+  done
+  if ! WHY="$(codesign --force --sign "$SIGNER" "${PYCODE[@]}" 2>&1 && codesign --force --deep --sign "$SIGNER" "$APP" 2>&1)"; then
     SIGNED=no
+    codesign --force --sign - "${PYCODE[@]}"
     codesign --force --deep --sign - "$APP"
   fi
   touch "$APP"   # so Finder shows the new icon

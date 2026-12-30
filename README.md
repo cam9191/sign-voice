@@ -27,12 +27,15 @@ highlights them, and hearing people often don't notice they've started.
 ## Install
 
 Needs a Mac: Apple silicon with macOS 12 or later (kept up to date), or Intel with macOS 14 or later.
-Apple's command line tools are needed too; macOS offers to install them the first time.
+Nothing else to install for Google Meet: Sign Voice brings its own Python for its helper.
 Works best in **Google Meet** in Chrome. In Zoom, the speaker highlight needs 3 or more people in the meeting.
 
 1. Download **Sign Voice.dmg**: [DMG LINK]. Open it and drag **Sign Voice** into Applications, then open it.
-   The first time, macOS may block it (it isn't signed with an Apple Developer ID): go to
-   System Settings → Privacy & Security → **Open Anyway**.
+   The first time, macOS says **"Sign Voice" Not Opened** ("Apple could not verify…"), because
+   the app isn't notarized by Apple. Click **Done**, not Move to Trash (the highlighted button, so
+   don't press Return). Then go to System Settings → Privacy & Security, scroll down, click
+   **Open Anyway** next to Sign Voice, and enter your Mac password. Open Sign Voice again and click
+   **Open**. You only do this once.
 2. **Setup** opens by itself (later, click **Setup**). Each step gets a green tick when it's done.
    - **Allow the camera.** Click Allow when your Mac asks.
    - **Add your Sign-Speak key.** Create a secret key at client.sign-speak.com (it starts with `s8k_sk_`)
@@ -42,9 +45,10 @@ Works best in **Google Meet** in Chrome. In Zoom, the speaker highlight needs 3 
    Extensions page, turn on **Developer mode**, then drag the **meet-extension** folder onto the page. Open
    Google Meet, or reload it, and choose the microphone **Sign Voice**. (The extension is loaded unpacked, so
    if it's gone after Chrome restarts, do this step again.)
-4. **Zoom and other call apps:** follow Setup to install BlackHole 2ch (a free, open-source audio driver; it
-   needs your Mac password and may ask you to restart), create the Sign Voice microphone, and let Sign Voice
-   see when you mute (Accessibility). Then choose the microphone **Sign Voice** in the call app.
+4. **Zoom and other call apps:** in Setup, click **Install BlackHole**. Sign Voice downloads BlackHole 2ch (a free,
+   open-source audio driver) from its makers and opens its installer, which needs your Mac password and
+   **ends by restarting your Mac, so save your work first**. Then open Sign Voice again, create the Sign Voice
+   microphone, and let Sign Voice see when you mute (Accessibility). Then choose the microphone **Sign Voice** in the call app.
 5. In Sign Voice's Settings, choose the same **camera** as in the call app. Press **Start** and sign.
 
 If you clicked **Don't Allow** somewhere, that Setup step has an **Open settings** button that goes to the

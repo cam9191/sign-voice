@@ -13,6 +13,7 @@ Run the built-in tests (no Sign-Speak calls, no credit used):  python3 server.py
 """
 from __future__ import annotations
 
+import hashlib
 import http.client
 import json
 import os
@@ -87,6 +88,18 @@ OPEN_TARGETS = {
     "voices": ["open", "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent"],
     "extensions": ["open", "-a", "Google Chrome", "chrome://extensions"],
 }
+# BlackHole, the free audio driver Zoom needs, comes from its makers' own server: the same signed and
+# notarized installer Homebrew uses, checked against this fingerprint, then opened in the Mac's Installer
+# (which asks for the password). It isn't shipped inside Sign Voice (BlackHole is GPL-3.0).
+BLACKHOLE_HOST = "existential.audio"
+BLACKHOLE_PATH = "/downloads/BlackHole2ch-0.7.1.pkg"
+BLACKHOLE_SHA256 = "57b540f27a3e29c37e310e01bee0fdfab76733087e47f997ef9dccf851400dcf"
+BLACKHOLE_MAX = 5 * 1024 * 1024
+INSTALLER = ["open", "-a", "Installer"]
+# Zoom's mute button is checked only once that's wanted, because the first check makes macOS ask about
+# Accessibility: already allowed (the app says so in SIGN_VOICE_AX), Setup's mute step clicked (remembered
+# in this file), or Zoom open. So people who only use Google Meet are never asked.
+AX_WANTED = DATA / "mute-check"
 
 
 def log(msg: str) -> None:
@@ -291,6 +304,7 @@ class Voice:
 # Security → Accessibility). Prints its state on every change and every 10 s as a heartbeat.
 # Google Meet: the Chrome extension in meet-extension/ reports Meet's microphone button.
 CALL_WATCH = r"""
+const CHECK_AX = __CHECK_AX__;   // false: touch System Events only while Zoom is open (see AX_WANTED)
 const se = Application('System Events');
 function isRunning(id) { try { return Application(id).running(); } catch (e) { return false; } }
 function permError(e) {
@@ -323,9 +337,10 @@ function ax() {   // -1743: "Don't Allow" was clicked when macOS asked about Sys
 }
 let last = '', beat = 0, axState = '', axTime = 0;
 for (;;) {
-  const now = Date.now();
-  if (now - axTime > 10000) { axState = ax(); axTime = now; }
-  const z = safe(zoom), f = safe(facetime), s = 'zoom:' + z + ' facetime:' + f + ' ax:' + axState;
+  const now = Date.now(), checking = CHECK_AX || isRunning('us.zoom.xos');
+  if (!checking) axState = '';   // reported as "ax:", which means no news
+  else if (now - axTime > 10000) { axState = ax(); axTime = now; }
+  const z = safe(zoom), f = CHECK_AX ? safe(facetime) : 'none', s = 'zoom:' + z + ' facetime:' + f + ' ax:' + axState;
   if (s !== last || now - beat > 10000) { console.log(s); last = s; beat = now; }
   delay(z === 'none' && f === 'none' ? 2 : 0.5);
 }
@@ -371,6 +386,24 @@ class CallWatcher:
         self.last_line = 0.0
         self.last_heard = 0.0   # the same, but not counting while the Mac sleeps, nor reset by a restart
         self.ax = "unknown"   # permission to see the mute button, as last seen by the watcher
+        self.check_ax = os.environ.get("SIGN_VOICE_AX") == "1" or AX_WANTED.exists()
+        self.restart_now = False
+
+    def want_ax(self) -> None:
+        """Setup's mute step was clicked: check the mute button from now on, also after a restart. The first
+        check makes macOS ask, and puts Sign Voice in the Accessibility list."""
+        try:
+            DATA.mkdir(parents=True, exist_ok=True)
+            AX_WANTED.touch()
+        except OSError as e:
+            log(f"mute check: {type(e).__name__}")
+        if self.check_ax:
+            return
+        self.check_ax = True
+        p = self.proc
+        if p and p.poll() is None:
+            self.restart_now = True
+            p.terminate()   # supervise() starts it again straight away, now checking
 
     def current(self) -> dict[str, str]:
         with self.lock:
@@ -436,13 +469,17 @@ class CallWatcher:
                     log("watcher: silent for 30 s, restarting")
                     self.proc.kill()
                 continue
-            if self.proc:   # it exited
+            if self.proc and self.restart_now:   # stopped on purpose (want_ax)
+                self.restart_now = False
+                self._stop()
+            elif self.proc:   # it exited
                 backoff = 2.0 if now - started > 60 else min(backoff * 2, 30.0)
                 log(f"watcher: exited ({self.proc.returncode}), restarting in {backoff:.0f} s")
                 self._stop()
                 time.sleep(backoff)
             started = self.last_line = time.time()
-            self.proc = subprocess.Popen(["osascript", "-l", "JavaScript", "-e", CALL_WATCH],
+            script = CALL_WATCH.replace("__CHECK_AX__", "true" if self.check_ax else "false")
+            self.proc = subprocess.Popen(["osascript", "-l", "JavaScript", "-e", script],
                                          stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True)
             threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
 
@@ -694,7 +731,7 @@ class Handler(BaseHTTPRequestHandler):
                  "/api/meet-voice": self.meet_voice, "/api/meet-say": self.meet_say,
                  "/api/make-mic": self.make_mic, "/api/full-volume": self.full_volume,
                  "/api/play": self.play, "/api/hush": self.hush, "/api/timing": self.timing,
-                 "/api/open": self.open_settings}.get(self.route)
+                 "/api/open": self.open_settings, "/api/get-blackhole": self.get_blackhole}.get(self.route)
         if not route:
             return self.send(404, b'{"error":"not_found"}')
         route(data)
@@ -819,6 +856,8 @@ class Handler(BaseHTTPRequestHandler):
         what = data.get("what")
         if what not in OPEN_TARGETS:
             return self.send(400, b'{"error":"unknown"}')
+        if what in ("accessibility", "automation"):
+            WATCHER.want_ax()
         try:
             opened = subprocess.run(OPEN_TARGETS[what], capture_output=True, timeout=10).returncode == 0
             if opened and what == "extensions":
@@ -831,6 +870,23 @@ class Handler(BaseHTTPRequestHandler):
         if not opened:
             return self.send(500, b'{"error":"That didn\'t open. The extension needs Google Chrome."}' if what == "extensions"
                              else b'{"error":"System Settings didn\'t open. Try again."}')
+        self.send(200, b'{"ok":true}')
+
+    def get_blackhole(self, data: dict) -> None:
+        """Downloads BlackHole's installer from its makers, checks it, and opens it in the Mac's Installer."""
+        try:
+            pkg = fetch_blackhole()
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            log(f"blackhole: {type(e).__name__} {e}")
+            return self.send(502, b'{"error":"BlackHole didn\'t download. Check the internet connection and try again, or use its website."}')
+        try:
+            opened = subprocess.run(INSTALLER + [str(pkg)], capture_output=True, timeout=20).returncode == 0
+        except (OSError, subprocess.SubprocessError) as e:
+            log(f"blackhole: {type(e).__name__}")
+            opened = False
+        log(f"blackhole: installer {'opened' if opened else 'did not open'}")
+        if not opened:
+            return self.send(500, b'{"error":"The installer didn\'t open. Try again."}')
         self.send(200, b'{"ok":true}')
 
     def meet(self, data: dict) -> None:
@@ -881,6 +937,27 @@ def audio_devices() -> dict:
     return {"blackhole": "BlackHole2ch_UID" in uids, "mic": "com.signvoice.microphone" in uids}
 
 
+def fetch_blackhole(get=None) -> Path:
+    """BlackHole's installer, downloaded into a new private folder. Raises ValueError unless it's exactly
+    the expected file (BLACKHOLE_SHA256). get(host, path) -> (status, body) is only replaced by the tests."""
+    def https_get(host: str, path: str) -> tuple[int, bytes]:
+        conn = http.client.HTTPSConnection(host, timeout=30)
+        try:
+            conn.request("GET", path, headers={"User-Agent": "SignVoice"})
+            r = conn.getresponse()
+            return r.status, r.read(BLACKHOLE_MAX + 1)
+        finally:
+            conn.close()
+    status, body = (get or https_get)(BLACKHOLE_HOST, BLACKHOLE_PATH)
+    if status != 200:
+        raise ValueError(f"HTTP {status}")
+    if hashlib.sha256(body).hexdigest() != BLACKHOLE_SHA256:
+        raise ValueError(f"unexpected file ({len(body)} bytes)")
+    pkg = Path(tempfile.mkdtemp(prefix="sign-voice-")) / Path(BLACKHOLE_PATH).name
+    pkg.write_bytes(body)
+    return pkg
+
+
 def setup_status() -> dict:
     voices = installed_voices()
     female, male = pick_mac_voice("default-female", voices), pick_mac_voice("default-male", voices)
@@ -919,6 +996,22 @@ def selftest() -> bool:
             self.assertEqual(parse_watch_line("garbage zoom:loud meet:muted"), {})
             self.assertEqual(parse_watch_line("zoom:none facetime:none ax:no"), {"zoom": "none", "facetime": "none", "ax": "no"})
             self.assertEqual(parse_watch_line("ax:noauto ax:maybe"), {"ax": "noauto"})
+            self.assertEqual(parse_watch_line("zoom:none facetime:none ax:"), {"zoom": "none", "facetime": "none"})
+
+        def test_blackhole(self):
+            global BLACKHOLE_SHA256
+            real = BLACKHOLE_SHA256
+            try:
+                BLACKHOLE_SHA256 = hashlib.sha256(b"pkg").hexdigest()
+                for reply in ((200, b"other"), (404, b"pkg"), (200, b"")):
+                    with self.assertRaises(ValueError):
+                        fetch_blackhole(lambda host, path: reply)
+                pkg = fetch_blackhole(lambda host, path: (200, b"pkg"))
+                self.assertEqual((pkg.read_bytes(), pkg.name), (b"pkg", "BlackHole2ch-0.7.1.pkg"))
+                shutil.rmtree(pkg.parent)
+            finally:
+                BLACKHOLE_SHA256 = real
+            self.assertIn("__CHECK_AX__", CALL_WATCH)
 
     class FakeClient:
         def __init__(self, reply):

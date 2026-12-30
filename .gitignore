@@ -4,6 +4,7 @@ __pycache__/
 settings.json
 server.log
 dist/
+.python/
 .DS_Store
 PLAN.md
 CLAUDE.md

@@ -1,6 +1,6 @@
 // Sign Voice: the Mac app (built by `./start.sh --build-app` into "Sign Voice.app").
 //
-// Opening the app starts the local helper (server.py, with the Mac's own Python) and shows the
+// Opening the app starts the local helper (server.py, with the Python inside the app) and shows the
 // Sign Voice page in the app's own window. Quitting the app hangs up and stops the helper.
 //
 // The same program is also a small audio tool, which the helper calls as `svaudio`:
@@ -496,6 +496,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
         for _ in 0..<30 where helperIsUp() { Thread.sleep(forTimeInterval: 0.1) }
     }
 
+    // The Python for this Mac's chip, inside the app. A downloaded app's files carry macOS's "downloaded" mark;
+    // once the person has opened Sign Voice (Open Anyway), the app clears it from its own Python, which it signs.
+    func bundledPython() -> URL? {
+        #if arch(arm64)
+        let dir = Bundle.main.resourceURL!.appendingPathComponent("python-aarch64")
+        #else
+        let dir = Bundle.main.resourceURL!.appendingPathComponent("python-x86_64")
+        #endif
+        let exe = dir.appendingPathComponent("bin/python3.12")
+        guard FileManager.default.isExecutableFile(atPath: exe.path) else { return nil }
+        removexattr(dir.path, "com.apple.quarantine", XATTR_NOFOLLOW)
+        if let files = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil) {
+            for case let url as URL in files { removexattr(url.path, "com.apple.quarantine", XATTR_NOFOLLOW) }
+        }
+        return exe
+    }
+
+    // True if this Python starts and is 3.9 or newer.
+    func pythonWorks(_ python: URL) -> Bool {
+        let check = Process()
+        check.executableURL = python
+        check.arguments = ["-I", "-B", "-c", "import sys, ssl, http.server; sys.exit(sys.version_info < (3, 9))"]   // -B: never write cache files into the app (that breaks its signature)
+        check.standardOutput = FileHandle.nullDevice
+        check.standardError = FileHandle.nullDevice
+        guard (try? check.run()) != nil else { return false }
+        check.waitUntilExit()
+        return check.terminationReason == .exit && check.terminationStatus == 0
+    }
+
     func run(_ tool: String, _ args: [String]) -> String {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: tool)
@@ -530,24 +559,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUI
     func startHelper(reloadPage: Bool = true) {
         stopStaleHelper()
         if !helperIsUp() {
-            let python = URL(fileURLWithPath: "/usr/bin/python3")
-            let check = Process()
-            check.executableURL = python
-            check.arguments = ["-c", "import sys; sys.exit(sys.version_info < (3, 9))"]
-            try? check.run()
-            check.waitUntilExit()
-            if check.terminationStatus != 0 {
+            // The Python inside the app (see start.sh 2b); Apple's (needs the command line tools) only if that can't run.
+            guard let python = [bundledPython(), URL(fileURLWithPath: "/usr/bin/python3")].compactMap({ $0 }).first(where: pythonWorks) else {
                 return fail("Sign Voice needs Apple's free command line tools. If a window asks to install them, click Install, then open Sign Voice again.")
             }
+            appLog("helper runs on \(python.path)")
             try? FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
             let logURL = dataDir.appendingPathComponent("server.log")
             if !FileManager.default.fileExists(atPath: logURL.path) { FileManager.default.createFile(atPath: logURL.path, contents: nil) }
             let p = Process()
             p.executableURL = python
-            p.arguments = ["-B", Bundle.main.resourceURL!.appendingPathComponent("sign-voice/server.py").path]
+            p.arguments = ["-I", "-B", Bundle.main.resourceURL!.appendingPathComponent("sign-voice/server.py").path]   // -I: ignore PYTHON* settings
             var env = ProcessInfo.processInfo.environment
             env["SIGN_VOICE_DATA"] = dataDir.path
             env["SIGN_VOICE_PARENT"] = String(getpid())   // the helper quits by itself if this app goes away
+            // Already allowed in Accessibility (asking macOS this never shows a prompt): the helper may check
+            // the mute button from the start. Otherwise it waits for Zoom or Setup's mute step, so Meet users never get asked.
+            env["SIGN_VOICE_AX"] = AXIsProcessTrusted() ? "1" : "0"
             p.environment = env
             let fd = open(logURL.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)   // append: the app writes to it too
             if fd >= 0 { let log = FileHandle(fileDescriptor: fd, closeOnDealloc: true); p.standardOutput = log; p.standardError = log }
