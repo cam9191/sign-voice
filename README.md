@@ -44,13 +44,14 @@ Works best in **Google Meet** in Chrome. In Zoom, the speaker highlight needs 3 
      Without a key, Sign Voice opens in Practice mode.
 3. **Google Meet in Chrome** (nothing to install on the Mac): in Setup, click **Show the extension**. On the
    Extensions page, turn on **Developer mode**, then drag the **meet-extension** folder onto the page. Open
-   Google Meet, or reload it, and choose the microphone **Sign Voice**. (The extension is loaded unpacked, so
-   if it's gone after Chrome restarts, do this step again.)
+   Google Meet, or reload it (the step ticks once Meet is open). If Chrome asks about the microphone, click
+   Allow, then choose the microphone **Sign Voice**. (The extension is loaded unpacked, so if it's gone after
+   Chrome restarts, do this step again.)
 4. **Zoom and other call apps:** in Setup, click **Install BlackHole**. Sign Voice downloads BlackHole 2ch (a free,
    open-source audio driver) from its makers and opens its installer, which needs your Mac password and
    **ends by restarting your Mac, so save your work first**. Then open Sign Voice again, create the Sign Voice
-   microphone, and let Sign Voice see when you mute (Accessibility). Then choose the microphone **Sign Voice** in the call app.
-   If it doesn't connect there, choose **BlackHole 2ch**: it carries the same voice.
+   microphone, and let Sign Voice see when you mute (Accessibility). Then choose the microphone **Sign Voice**
+   in the call app. If it doesn't connect there, choose **BlackHole 2ch**: it carries the same voice.
 5. In Sign Voice's Settings, choose the same **camera** as in the call app. Press **Start** and sign.
 
 If you clicked **Don't Allow** somewhere, that Setup step has an **Open settings** button that goes to the
@@ -90,6 +91,9 @@ Call app mute ──► local helper ──► Sign Voice pauses while you're mu
 
 ## Build from source
 
+Needs Xcode or Apple's command line tools (for `swiftc`). The first build downloads the Python that ships
+inside the app (python-build-standalone, checked against pinned SHA-256 fingerprints).
+
 ```sh
 ./start.sh --make-cert    # once: a local signing identity, so macOS keeps the app's permissions across rebuilds
 ./start.sh --build-app    # builds /Applications/Sign Voice.app
@@ -102,4 +106,5 @@ python3 -B server.py --selftest    # helper tests (no Sign-Speak calls)
 
 Your key and settings live in `~/Library/Application Support/Sign Voice/`. The helper only answers the Sign
 Voice app and extension on your own Mac. Its log has one line per request, with no keys and no words said.
-Sign Voice never listens to or records your microphone.
+Your camera's video goes to Sign-Speak only while a session is live, from Start to Stop. Sign Voice never
+listens to or records your microphone.
