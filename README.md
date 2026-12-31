@@ -7,7 +7,7 @@ just like anyone else. Nobody else in the call installs anything.
 
 Built for the Sign-Speak IRIS 5 Hackathon (December 2026).
 
-**Demo video:** [VIDEO LINK]
+**Demo video:** [Sign Voice in a real Google Meet call (YouTube, 2:42, no sound: Meet's captions show what the call heard)](https://youtu.be/bfGnNAdwr3Q)
 
 ## Why
 
